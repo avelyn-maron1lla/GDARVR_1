@@ -15,7 +15,7 @@ exec(open(os.path.join(here, "pc_part_models.py"), encoding="utf-8").read(), g)
 
 parts = {"Case": "build_case", "PSU": "build_psu", "Case Fan": "build_case_fan", "Thermal Paste": "build_thermal_paste",
          "Screwdriver": "build_screwdriver", "Screw": "build_screw", "CPU Cooler": "build_cpu_cooler",
-         "GPU": "build_gpu", "SSD": "build_ssd"}
+         "GPU": "build_gpu", "SSD": "build_ssd", "Phone": "build_phone"}
 names = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else list(parts)
 for name in names:
     g[parts[name]]()

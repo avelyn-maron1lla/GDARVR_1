@@ -3,7 +3,8 @@ using UnityEngine.Events;
 
 // Runs one stage of the build (Stage 1 the motherboard, Stage 2 the case): shows part info, the
 // fits / wrong-slot / problem hints, the inventory checklist and the phone guide, and plays a
-// sound for each event. The parts array is in the suggested build order; the phone points at the
+// sound for each event. The parts array is in the suggested build order; the phone (one, shared by
+// the stages, showing the first stage not done yet) points at the
 // first part that is not in yet, or not screwed down yet. A later stage waits for the one before.
 [DefaultExecutionOrder(1001)]
 public class PCBuildController : MonoBehaviour
@@ -21,7 +22,6 @@ public class PCBuildController : MonoBehaviour
         "You did it! Every part is on the board. Now pick the whole board up by its edges or the I/O ports and carry it to the case on the table behind you. Walk there with the thumbstick.";
     [TextArea] public string screwMessage =
         "Screw the {0} down: touch the screwdriver tip to each glowing screw. The screwdriver is on the shelf.";
-    [TextArea] public string waitingMessage = "Finish the motherboard on the other desk first, then bring it here.";
     [TextArea] public string leisureMessage = "Free build: put the parts in any order. Point at a part to read about it.";
     [TextArea] public string challengeMessage = "Challenge: {0} The clock stops when the stage is done.";
     [Tooltip("What this stage is, for the challenge message.")]
@@ -74,7 +74,7 @@ public class PCBuildController : MonoBehaviour
             part.ProblemChanged += OnHintChanged;
             part.Returned += OnReturned;
         }
-        if (phone != null) phone.MessageChanged += OnPhoneMessage;
+        if (phone != null && previousStage == null) phone.MessageChanged += OnPhoneMessage;   // one sound for the shared phone
         if (screwdriver != null) screwdriver.ScrewDriven += OnScrewDriven;
     }
 
@@ -91,7 +91,7 @@ public class PCBuildController : MonoBehaviour
             part.ProblemChanged -= OnHintChanged;
             part.Returned -= OnReturned;
         }
-        if (phone != null) phone.MessageChanged -= OnPhoneMessage;
+        if (phone != null && previousStage == null) phone.MessageChanged -= OnPhoneMessage;
         if (screwdriver != null) screwdriver.ScrewDriven -= OnScrewDriven;
     }
 
@@ -212,9 +212,8 @@ public class PCBuildController : MonoBehaviour
         foreach (var part in parts)
             if (!IsDone(part)) { next = part; break; }
         bool complete = next == null;
-        bool waiting = previousStage != null && !previousStage.IsComplete && GameSession.OrderRules;
-        if (phone != null)
-            phone.SetObjective(waiting ? waitingMessage : complete ? completeMessage : NextStep(next));
+        if (phone != null && ShowsOnPhone(complete))
+            phone.SetObjective(complete ? completeMessage : NextStep(next));
         bool wasComplete = IsComplete;
         IsComplete = complete;
         if (complete && !wasComplete)
@@ -224,6 +223,19 @@ public class PCBuildController : MonoBehaviour
             onBuildComplete?.Invoke();
         }
         if (complete != wasComplete && nextStage != null) nextStage.RefreshProgress();
+    }
+
+    // The phone shows the first stage that is not done, or the last one once all are.
+    private bool ShowsOnPhone(bool thisComplete)
+    {
+        var stage = this;
+        while (stage.previousStage != null) stage = stage.previousStage;
+        for (; stage != null; stage = stage.nextStage)
+        {
+            bool done = stage == this ? thisComplete : stage.IsComplete;
+            if (!done || stage.nextStage == null) return stage == this;
+        }
+        return false;
     }
 
     // The phone's goal for the next part: the full guide with hints on, a short line without.

@@ -4,7 +4,7 @@ using UnityEngine.UI;
 
 // The phone's three screens, switched with the tabs at the bottom: the guide (next step), the item
 // catalogue (every part and tool, paged with back / forward, closed with X) and the settings
-// (volume sliders and the hints switch, shared by both phones).
+// (volume sliders and the hints switch, shared by both phones, and a button back to the start menu).
 public class PhoneApps : MonoBehaviour
 {
     public GameObject messagesPage, cataloguePage, settingsPage;
@@ -18,7 +18,7 @@ public class PhoneApps : MonoBehaviour
 
     [Header("Settings")]
     public Slider masterSlider, effectsSlider;
-    public Button hintsButton, closeSettingsButton;
+    public Button hintsButton, menuButton, closeSettingsButton;
     public TMP_Text hintsLabel;
 
     private int index;
@@ -35,6 +35,11 @@ public class PhoneApps : MonoBehaviour
         masterSlider.onValueChanged.AddListener(GameSession.SetMasterVolume);
         effectsSlider.onValueChanged.AddListener(GameSession.SetEffectsVolume);
         hintsButton.onClick.AddListener(() => GameSession.SetHints(!GameSession.HintsSetting));
+        menuButton.onClick.AddListener(() =>
+        {
+            if (GameSession.Current != null) GameSession.Current.OpenMenu();
+            Open(messagesPage);
+        });
         Open(messagesPage);
     }
 

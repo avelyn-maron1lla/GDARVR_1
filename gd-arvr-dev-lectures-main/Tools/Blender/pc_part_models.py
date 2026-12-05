@@ -545,6 +545,33 @@ def build_ssd():
     parent_all("SSD", [ssd], c)
 
 
+def build_phone():
+    """Smartphone, 78 x 165 x 8.5 mm, lying screen up: bottom at z 0, glass screen on +z, top of the
+    screen towards +y, camera bump on the back."""
+    clear_coll("Phone"); c = coll("Phone")
+    body_m = mat("Phone Body", (0.06,0.065,0.075), metal=0.6, rough=0.4)
+    glass = mat("Phone Glass", (0.004,0.004,0.005), rough=0.08)
+    lens = mat("Lens", (0.002,0.002,0.003), rough=0.05)
+    silver = mat("Silver", (0.6,0.62,0.65), metal=1.0, rough=0.35)
+
+    def rounded(name, loc, w, h, t, r, m):
+        x, y, z = loc
+        return [boxes(name, [((x, y, z), (w - 2 * r, h, t)), ((x, y, z), (w, h - 2 * r, t))], m, c),
+                cyls(name + " Corners", [((x + sx * (w / 2 - r), y + sy * (h / 2 - r), z), r, t, "z", 24)
+                                         for sx in (-1, 1) for sy in (-1, 1)], m, c)]
+
+    parts = rounded("Body", (0, 0, 0.00425), 0.078, 0.165, 0.0085, 0.009, body_m)
+    parts += rounded("Screen", (0, 0, 0.0086), 0.0735, 0.1605, 0.0004, 0.0075, glass)
+    parts += rounded("Camera Bump", (-0.022, 0.06, -0.0005), 0.024, 0.034, 0.001, 0.005, body_m)
+    parts.append(cyls("Lenses", [((-0.022, 0.069, -0.0011), 0.0055, 0.0004, "z", 32), ((-0.022, 0.054, -0.0011), 0.0055, 0.0004, "z", 32)], lens, c))
+    parts.append(cyls("Lens Rings", [((-0.022, 0.069, -0.001), 0.0063, 0.0003, "z", 32), ((-0.022, 0.054, -0.001), 0.0063, 0.0003, "z", 32)], silver, c))
+    parts.append(boxes("Buttons", [((0.0392, 0.03, 0.00425), (0.0012, 0.016, 0.0028)),
+                                   ((-0.0392, 0.038, 0.00425), (0.0012, 0.012, 0.0028)),
+                                   ((-0.0392, 0.022, 0.00425), (0.0012, 0.012, 0.0028))], body_m, c))
+    phone = join("Phone Mesh", parts, c); smooth(phone, 40)
+    parent_all("Phone", [phone], c)
+
+
 if __name__ == "__main__":
-    for build in (build_case, build_psu, build_case_fan, build_thermal_paste, build_screwdriver, build_screw, build_cpu_cooler, build_gpu, build_ssd):
+    for build in (build_case, build_psu, build_case_fan, build_thermal_paste, build_screwdriver, build_screw, build_cpu_cooler, build_gpu, build_ssd, build_phone):
         build()

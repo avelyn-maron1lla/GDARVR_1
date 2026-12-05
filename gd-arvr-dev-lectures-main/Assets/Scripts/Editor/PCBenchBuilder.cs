@@ -44,7 +44,7 @@ public static partial class PCBenchSetup
             "Socket AM4, AMD A520 chipset\n2 x DDR4 DIMM, up to 64 GB\n1 x M.2 (PCIe 3.0 x4), 1 x PCIe x16",
             "The main circuit board. Every other part plugs into it, and it carries power and data between them.",
             "Screws onto the standoffs in the case, with the I/O ports at the back. Takes the 24-pin and 8-pin power plugs from the PSU.",
-            "Lower the board onto the four brass standoffs in the case. Hold it by its edges or the I/O ports, not by the parts.",
+            "Carry the board to the case on the table behind you (thumbstick to walk). Hold it by its edges or the I/O ports, and lower it onto the four brass standoffs.",
             new Vector3(0.17f, 0, 0), Quaternion.identity);
         boardPart.locked = true;
         board.GetComponent<Rigidbody>().mass = 0.8f;
@@ -513,14 +513,12 @@ public static partial class PCBenchSetup
     // The phone: the guide (the next step), the item catalogue and the settings, switched with tabs.
     static PhoneGuide BuildPhone(Transform root)
     {
-        var canvas = WorldCanvas(root, "Phone", new Vector2(330, 600), 0.0004f);
-        canvas.transform.localPosition = new Vector3(0.62f, 0.26f, -0.1f);
-        canvas.transform.localRotation = Quaternion.Euler(0, 30, 0);
-        var body = Panel(canvas.transform, "Body", new Color(0.05f, 0.05f, 0.06f, 0.96f));
+        var phoneObject = BuildPhoneObject(root, out float screenTop);
+        // Lies on the glass, top of the screen towards the phone's top (+z), readable from above.
+        var canvas = WorldCanvas(phoneObject.transform, "Screen UI", new Vector2(302, 658), 0.000242f);
+        canvas.transform.localPosition = new Vector3(0, screenTop + 0.0003f, 0);
+        canvas.transform.localRotation = Quaternion.Euler(90, 0, 0);
         var screen = Panel(canvas.transform, "Screen", new Color(0.13f, 0.15f, 0.18f, 1f));
-        var screenRect = (RectTransform)screen.transform;
-        screenRect.offsetMin = new Vector2(14, 40);
-        screenRect.offsetMax = new Vector2(-14, -40);
         const float tabBar = 56;
 
         // Guide.
@@ -577,6 +575,8 @@ public static partial class PCBenchSetup
         apps.hintsButton = UIButton(settings, "Hints", new Vector2(230, 50), Vector2.zero, "Hints: On", 22, TextAlignmentOptions.Center);
         AnchorTop(apps.hintsButton.transform, 260, 50, 30);
         apps.hintsLabel = apps.hintsButton.GetComponentInChildren<TMP_Text>();
+        apps.menuButton = UIButton(settings, "Main Menu", Vector2.zero, Vector2.zero, "Main menu", 22, TextAlignmentOptions.Center);
+        AnchorTop(apps.menuButton.transform, 326, 50, 30);
         apps.closeSettingsButton = UIButton(settings, "Back", new Vector2(160, 44), Vector2.zero, "Back", 22, TextAlignmentOptions.Center);
         AnchorBottom(apps.closeSettingsButton.transform, 0, 32);
 
@@ -601,6 +601,39 @@ public static partial class PCBenchSetup
         settings.gameObject.SetActive(false);
         AddCanvasInteraction(canvas.gameObject);
         return phone;
+    }
+
+    // Our Blender phone, picked up like a part, lying screen up on the front right of the mat.
+    static GameObject BuildPhoneObject(Transform root, out float screenTop)
+    {
+        var go = new GameObject("Phone");
+        go.transform.SetParent(root, false);
+        var model = InstantiateModel("Phone", go.transform);
+        var own = LocalBounds(go.transform, model);
+        screenTop = own.max.y;
+        var collider = go.AddComponent<BoxCollider>();
+        collider.center = own.center;
+        collider.size = own.size;
+        collider.sharedMaterial = PartPhysics();
+        QuickActionsAPI.AddGrabInteraction(go);
+        var body = go.GetComponent<Rigidbody>();
+        body.isKinematic = false;
+        body.useGravity = true;
+        body.mass = 0.2f;
+        body.interpolation = RigidbodyInterpolation.Interpolate;
+        body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+        var grabSettings = new SerializedObject(go.GetComponent<Grabbable>());
+        grabSettings.FindProperty("_kinematicWhileSelected").boolValue = true;
+        grabSettings.FindProperty("_throwWhenUnselected").boolValue = true;
+        grabSettings.FindProperty("_forceKinematicDisabled").boolValue = true;
+        grabSettings.ApplyModifiedPropertiesWithoutUndo();
+        int partLayer = LayerMask.NameToLayer(PCBuildController.PartLayer);
+        if (partLayer >= 0)
+            foreach (var t in go.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = partLayer;
+        go.AddComponent<CarryPhone>();
+        go.transform.localPosition = new Vector3(0.33f, MatTop + 0.0005f - own.min.y, -0.1f);
+        go.transform.localRotation = Quaternion.Euler(0, -15, 0);
+        return go;
     }
 
     // A full-screen page above the tab bar.
@@ -676,6 +709,8 @@ public static partial class PCBenchSetup
         foreach (var stage in stages) if (stage.tools != null) items.AddRange(stage.tools);
         foreach (var stage in stages)
             if (stage.phone != null) stage.phone.GetComponent<PhoneApps>().items = items.ToArray();
+        var phone = stages[0].phone.GetComponentInParent<CarryPhone>();
+        if (phone != null) phone.restAreas = System.Array.ConvertAll(stages, stage => stage.transform);
 
         var go = new GameObject("Start Menu");
         go.transform.SetParent(root, false);
