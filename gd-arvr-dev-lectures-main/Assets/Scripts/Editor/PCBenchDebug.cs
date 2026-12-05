@@ -147,6 +147,7 @@ public static class PCBenchDebug
         {
             if (renderer.transform.IsChildOf(bench.transform)) continue;   // includes the case area
             if (renderer is ParticleSystemRenderer || renderer is TrailRenderer || renderer is LineRenderer) continue;
+            if (renderer.GetComponent<DisplayCable>() != null) continue;   // cables lie on things on purpose
             if (renderer.bounds.size.magnitude > 30f) continue; // walls, floor
             foreach (var (name, b) in targets)
                 if (b.Intersects(renderer.bounds))

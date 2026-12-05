@@ -72,9 +72,11 @@ public static partial class PCBenchSetup
             new Vector3(0.07f, 0, backEdge - 0.01f), new Vector3(0.17f, 0, backEdge - 0.13f), new Vector3(0.27f, 0, 0.2f), new Vector3(0.27f, 0, -0.2f));
 
         // Power cables from the PSU's modular sockets (its model's x, y 0.016, z 0.073, facing +z).
-        // They lie on the tray in front of the PSU, cable towards it, once the PSU is in.
-        Vector3 InCase(float y, float z) { var p = P(0.095f, y, z); return new Vector3(p.x, 0.006f, p.z); }
-        var lying = Quaternion.Euler(0, 180, 0);
+        // Once the PSU is in, each drops to the tray and runs along its own lane in the open strip in
+        // front of the board (bench z 0 to 0.22, tray top y 0.01), its plug lying at the lane's end;
+        // from there it reaches up to its socket, so no cable crosses the board.
+        const float Tray = 0.005f;   // route height: the tray top (0.01), less the mat's 5 mm the cable line adds
+        var tipLeft = Quaternion.Euler(0, 90, 0);   // plug tip towards -x, cable back towards the PSU
 
         // 24-pin: the team board's ATX connector (its long side along the bench's z).
         var atxTop = Top(stage1Root, Find(board.gameObject, "Cube/Ports/Cube (1)"));
@@ -85,10 +87,11 @@ public static partial class PCBenchSetup
             "Powers the motherboard and, through it, the RAM, the SSD and the fans.",
             "From the PSU to the long 24-pin socket on the motherboard's front edge.",
             "Plug the wide 24-pin cable from the PSU into the long socket on the board's front edge, beside the RAM.",
-            InCase(-0.03f, -0.08f), lying, Flipped(atxSocket));
+            new Vector3(-0.05f, Tray, 0.045f), tipLeft, Flipped(atxSocket));
         atx.needs = new[] { board };
+        // Lane along the board's front edge, ending in front of the RAM.
         CableLine(root, "24-pin Cable Line", FixedEnd(psu.transform, "24-pin Cable End", new Vector3(-0.045f, 0.016f, 0.073f), Vector3.forward),
-            atx, 0.012f, cableMat, 0.015f);
+            atx, 0.012f, cableMat, 0.015f, new Vector3(0.175f, Tray, 0.015f), new Vector3(0f, Tray, 0.015f));
 
         // CPU 8-pin: our header on the board's top edge (PCBenchBuilder puts it there).
         var eps = stage1Root.Find("EPS Header");
@@ -99,10 +102,12 @@ public static partial class PCBenchSetup
             "Feeds the CPU its own 12 V power through the board's voltage regulators.",
             "From the PSU to the 8-pin CPU power header at the top of the motherboard, beside the I/O ports.",
             "Plug an 8-pin cable into the CPU power header at the top corner of the board, near the I/O ports.",
-            InCase(-0.09f, -0.12f), lying, Flipped(epsSocket));
+            new Vector3(-0.2f, Tray, 0.02f), Quaternion.identity, Flipped(epsSocket));
         cpuPower.needs = new[] { board };
+        // Lane near the case's front, across to the top of the case, then up beside the board's top
+        // edge (past the cooler) to the header.
         CableLine(root, "CPU Power Cable Line", FixedEnd(psu.transform, "CPU Power Cable End", new Vector3(0f, 0.016f, 0.073f), Vector3.forward),
-            cpuPower, 0.008f, cableMat, 0.015f);
+            cpuPower, 0.008f, cableMat, 0.015f, new Vector3(0.145f, Tray, 0.12f), new Vector3(-0.2f, Tray, 0.12f), new Vector3(-0.212f, Tray, 0.075f));
 
         // GPU 8-pin: the socket on the card's top edge (Blender x 0.085, z 0.055), so it rides along.
         var gpuPowerSocket = PlugSocket(gpu.transform, "GPU Power Socket", PlugOrigin(EightPinPlug, new Vector3(0.085f, 0.055f, 0.002f), Vector3.up, 0.003f),
@@ -112,10 +117,11 @@ public static partial class PCBenchSetup
             "Gives the graphics card the extra power the PCIe slot cannot supply.",
             "From the PSU's modular PCIe socket to the 8-pin socket on the graphics card's top edge.",
             "Plug the other 8-pin cable into the socket on the graphics card's top edge.",
-            InCase(-0.03f, -0.165f), lying, Flipped(gpuPowerSocket));
+            new Vector3(0.03f, Tray, 0.075f), tipLeft, Flipped(gpuPowerSocket));
         gpuPower.needs = new[] { board };
+        // Lane between the other two, ending under the card's front end.
         CableLine(root, "GPU Power Cable Line", FixedEnd(psu.transform, "GPU Power Cable End", new Vector3(0.022f, 0.016f, 0.073f), Vector3.forward),
-            gpuPower, 0.008f, cableMat, 0.015f);
+            gpuPower, 0.008f, cableMat, 0.015f, new Vector3(0.16f, Tray, 0.045f), new Vector3(0.05f, Tray, 0.045f));
 
         // Power strip at the back left of the desk; two of its plugs feed the cords (model x 0.06
         // and 0.11, cords up from y 0.074). Its own cord drops behind the desk.
@@ -145,7 +151,7 @@ public static partial class PCBenchSetup
         pcCord.needs = new[] { psu };
         CableLine(root, "PC Power Cord Line", FixedEnd(strip.transform, "PC Power Cord End", new Vector3(0.11f, 0.074f, 0), Vector3.up),
             pcCord, 0.007f, cableMat, 0.06f,
-            new Vector3(-0.15f, 0, 0.28f), new Vector3(0.31f, 0, 0.27f), new Vector3(0.31f, 0, -0.2f));
+            new Vector3(-0.15f, 0, 0.28f), new Vector3(0.24f, 0, 0.28f), new Vector3(0.31f, 0, 0.26f), new Vector3(0.31f, 0, 0.15f), new Vector3(0.31f, 0, -0.2f));
 
         // Monitor power cord: into the monitor's AC port (Blender x -0.09, y 0.038, z 0.17).
         var monitorInlet = PlugSocket(monitor.transform, "Monitor Power Socket", PlugOrigin(MainsPlug, new Vector3(-0.09f, 0.17f, 0.038f), Vector3.forward, 0.002f),
@@ -263,12 +269,10 @@ public static partial class PCBenchSetup
     {
         var line = new GameObject(name);
         line.transform.SetParent(root, false);
-        var lineRenderer = line.AddComponent<LineRenderer>();
-        lineRenderer.sharedMaterial = material;
-        lineRenderer.widthMultiplier = width * WorldScale;
-        lineRenderer.numCapVertices = 2;
-        lineRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        line.AddComponent<MeshFilter>();
+        line.AddComponent<MeshRenderer>().sharedMaterial = material;
         var drawn = line.AddComponent<DisplayCable>();
+        drawn.radius = width / 2;
         drawn.monitorEnd = fixedEnd;
         drawn.plugEnd = plugEnd;
         drawn.sag = sag;
@@ -278,7 +282,12 @@ public static partial class PCBenchSetup
         {
             drawn.route[i] = new GameObject($"Route {i + 1}").transform;
             drawn.route[i].SetParent(line.transform, false);
-            drawn.route[i].localPosition = route[i] + Vector3.up * 0.004f;
+            // Lying on the surface: route y is above the desk; on the mat add its 5 mm, and the radius.
+            // Points just past the mat's edge count as on it, so a cable crosses the edge on top of
+            // the mat and drops to the desk after it, instead of cutting into the step.
+            const float edge = 0.015f;
+            bool onMat = Mathf.Abs(route[i].x) < CaseMatWidth / 2 + edge && Mathf.Abs(route[i].z) < CaseMatDepth / 2 + edge;
+            drawn.route[i].localPosition = route[i] + Vector3.up * ((onMat ? MatTop : 0f) + width / 2);
         }
         return drawn;
     }
