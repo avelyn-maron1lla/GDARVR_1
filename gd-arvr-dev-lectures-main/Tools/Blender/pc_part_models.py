@@ -1,0 +1,504 @@
+"""Builds the VR PC Builder part models in Blender (5.x): case, PSU, case fan, thermal paste,
+screwdriver, GPU and SSD. Real-world metres, each model in its own collection under an empty
+named after the part, centred on the origin.
+
+Run it in Blender's Text Editor (or through Unity's MCP blender_bridge run_python), then export
+each part root as FBX to Assets/Models/PCBuilder/<Part>.fbx (blender_bridge import_model with
+format "fbx" and target_size 0 does this; then move the file there). In Unity run
+VR PC Builder > Build Part Models, which turns each model 180 degrees about y to match our part
+conventions (front -z, up +y).
+
+Blender axes used here: x across, y front (-y) to back (+y), z up.
+"""
+import bpy, bmesh, math
+from mathutils import Vector, Matrix, Euler
+
+
+# ---------- helpers ----------
+
+def coll(name):
+    c = bpy.data.collections.get(name)
+    if c is None:
+        c = bpy.data.collections.new(name)
+        bpy.context.scene.collection.children.link(c)
+    return c
+
+def clear_coll(name):
+    c = bpy.data.collections.get(name)
+    if c is None: return
+    for o in list(c.objects):
+        bpy.data.objects.remove(o, do_unlink=True)
+
+def mat(name, rgb, metal=0.0, rough=0.5, emit=0.0):
+    m = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    m.use_nodes = True
+    b = m.node_tree.nodes.get("Principled BSDF")
+    b.inputs["Base Color"].default_value = (*rgb, 1)
+    b.inputs["Metallic"].default_value = metal
+    b.inputs["Roughness"].default_value = rough
+    if emit > 0:
+        b.inputs["Emission Color"].default_value = (*rgb, 1)
+        b.inputs["Emission Strength"].default_value = emit
+    m.diffuse_color = (*rgb, 1)
+    return m
+
+def _obj(name, bm, m, c, loc=(0,0,0), rot=(0,0,0)):
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me); bm.free()
+    if m is not None: me.materials.append(m)
+    o = bpy.data.objects.new(name, me)
+    c.objects.link(o)
+    o.location = loc
+    o.rotation_euler = Euler([math.radians(a) for a in rot])
+    return o
+
+def _axis(axis):
+    return {"z": Matrix.Identity(4), "x": Matrix.Rotation(math.radians(90), 4, "Y"), "y": Matrix.Rotation(math.radians(-90), 4, "X")}[axis]
+
+def _add_box(bm, loc, size, rot=(0,0,0)):
+    r = bmesh.ops.create_cube(bm, size=1.0)
+    M = Matrix.Translation(Vector(loc)) @ Euler([math.radians(a) for a in rot]).to_matrix().to_4x4() @ Matrix.Diagonal((*size, 1))
+    bmesh.ops.transform(bm, matrix=M, verts=r["verts"])
+
+def _add_cyl(bm, loc, r, depth, axis="z", seg=24, r2=None, rot=None):
+    res = bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=seg, radius1=r, radius2=r if r2 is None else r2, depth=depth)
+    R = _axis(axis)
+    if rot is not None: R = Euler([math.radians(a) for a in rot]).to_matrix().to_4x4() @ R
+    bmesh.ops.transform(bm, matrix=Matrix.Translation(Vector(loc)) @ R, verts=res["verts"])
+
+def box(name, loc, size, m, c, rot=(0,0,0)):
+    bm = bmesh.new(); _add_box(bm, (0,0,0), size)
+    return _obj(name, bm, m, c, loc, rot)
+
+def boxes(name, items, m, c):
+    bm = bmesh.new()
+    for it in items: _add_box(bm, *it)
+    return _obj(name, bm, m, c)
+
+def cyl(name, loc, r, depth, m, c, axis="z", seg=24, r2=None):
+    bm = bmesh.new(); _add_cyl(bm, (0,0,0), r, depth, axis, seg, r2)
+    return _obj(name, bm, m, c, loc)
+
+def cyls(name, items, m, c):
+    bm = bmesh.new()
+    for it in items: _add_cyl(bm, *it)
+    return _obj(name, bm, m, c)
+
+def bake(o):
+    dg = bpy.context.evaluated_depsgraph_get()
+    me = bpy.data.meshes.new_from_object(o.evaluated_get(dg))
+    old = o.data
+    o.modifiers.clear()
+    o.data = me
+    bpy.data.meshes.remove(old)
+
+def cut(o, cutter, solver="EXACT"):
+    md = o.modifiers.new("cut", "BOOLEAN"); md.operation = "DIFFERENCE"; md.solver = solver; md.object = cutter
+    bake(o)
+    bpy.data.objects.remove(cutter, do_unlink=True)
+
+def cut_mat(o, cutter, m):
+    """Boolean cut whose new faces take the material m (e.g. rubber grooves)."""
+    cutter.data.materials.append(m)
+    md = o.modifiers.new("cut", "BOOLEAN"); md.operation = "DIFFERENCE"; md.solver = "EXACT"; md.object = cutter
+    md.material_mode = "TRANSFER"
+    bake(o)
+    bpy.data.objects.remove(cutter, do_unlink=True)
+
+def bevel(o, width, seg=2, angle=40):
+    md = o.modifiers.new("bevel", "BEVEL"); md.width = width; md.segments = seg
+    md.limit_method = "ANGLE"; md.angle_limit = math.radians(angle); md.harden_normals = False
+    bake(o)
+    for p in o.data.polygons: p.use_smooth = False
+
+def smooth(o, angle=35):
+    for p in o.data.polygons: p.use_smooth = True
+    try:
+        o.data.set_sharp_from_angle(angle=math.radians(angle))
+    except Exception: pass
+
+def join(name, objs, c):
+    """Merges objects into one mesh, keeping each one's material."""
+    objs = [o for o in objs if o is not None]
+    bm = bmesh.new(); mats = []
+    me = bpy.data.meshes.new(name)
+    for o in objs:
+        tmp = o.data.copy(); tmp.transform(o.matrix_world)
+        offset = len(mats)
+        mats.extend(o.data.materials)
+        for p in tmp.polygons: p.material_index += offset
+        bm.from_mesh(tmp); bpy.data.meshes.remove(tmp)
+    bm.to_mesh(me); bm.free()
+    uniq, remap = [], []
+    for mm in mats:
+        if mm not in uniq: uniq.append(mm)
+        remap.append(uniq.index(mm))
+    for mm in uniq: me.materials.append(mm)
+    for p in me.polygons: p.material_index = remap[p.material_index] if p.material_index < len(remap) else 0
+    for o in objs: bpy.data.objects.remove(o, do_unlink=True)
+    o = bpy.data.objects.new(name, me); c.objects.link(o)
+    return o
+
+def parent_all(root_name, objs, c):
+    e = bpy.data.objects.new(root_name, None); c.objects.link(e)
+    for o in objs: o.parent = e
+    return e
+
+def torus(name, loc, R, r, m, c, axis="z", seg=48, rseg=8):
+    bm = bmesh.new()
+    rings = []
+    for i in range(seg):
+        a = 2 * math.pi * i / seg
+        rings.append([bm.verts.new(Vector(((R + r * math.cos(b)) * math.cos(a), (R + r * math.cos(b)) * math.sin(a), r * math.sin(b))))
+                      for b in (2 * math.pi * j / rseg for j in range(rseg))])
+    for i in range(seg):
+        for j in range(rseg):
+            bm.faces.new((rings[i][j], rings[i][(j + 1) % rseg], rings[(i + 1) % seg][(j + 1) % rseg], rings[(i + 1) % seg][j]))
+    bmesh.ops.transform(bm, matrix=_axis(axis), verts=bm.verts)
+    return _obj(name, bm, m, c, loc)
+
+def text(name, body, loc, rot, size, m, c, align="CENTER", extrude=0.0002):
+    """Text as a mesh; reads along +x, facing +z before rotation."""
+    cu = bpy.data.curves.new(name, "FONT")
+    cu.body = body; cu.size = size; cu.align_x = align; cu.align_y = "CENTER"; cu.extrude = extrude
+    o = bpy.data.objects.new(name, cu); c.objects.link(o)
+    o.location = loc; o.rotation_euler = Euler([math.radians(a) for a in rot])
+    dg = bpy.context.evaluated_depsgraph_get()
+    me = bpy.data.meshes.new_from_object(o.evaluated_get(dg))
+    mw = o.matrix_world.copy()
+    bpy.data.objects.remove(o, do_unlink=True); bpy.data.curves.remove(cu)
+    me.materials.clear(); me.materials.append(m)
+    o2 = bpy.data.objects.new(name, me); c.objects.link(o2); o2.matrix_world = mw
+    return o2
+
+def blades(name, n, r_in, r_out, chord, pitch, z, m, c, axis="z", sweep=18):
+    """n swept, pitched fan blades round the axis, widening towards the tip."""
+    bm = bmesh.new()
+    for i in range(n):
+        base = 360.0 * i / n
+        steps = 5
+        verts = []
+        for s in range(steps + 1):
+            f = s / steps
+            rr = r_in + (r_out - r_in) * f
+            ang = math.radians(base + sweep * f)
+            half = chord * (0.75 + 0.5 * f) / 2
+            tx, ty = -math.sin(ang), math.cos(ang)
+            cx, cy = rr * math.cos(ang), rr * math.sin(ang)
+            dz = math.sin(math.radians(pitch)) * half
+            k = math.cos(math.radians(pitch)) * half
+            verts.append((Vector((cx - tx * k, cy - ty * k, z - dz)), Vector((cx + tx * k, cy + ty * k, z + dz))))
+        th = 0.0007
+        vs = [[bm.verts.new(a + Vector((0,0,-th))), bm.verts.new(b + Vector((0,0,-th))), bm.verts.new(b + Vector((0,0,th))), bm.verts.new(a + Vector((0,0,th)))] for a, b in verts]
+        for s in range(steps):
+            for q in range(4):
+                bm.faces.new((vs[s][q], vs[s][(q+1)%4], vs[s+1][(q+1)%4], vs[s+1][q]))
+        bm.faces.new(list(reversed(vs[0]))); bm.faces.new(vs[-1])
+    bmesh.ops.transform(bm, matrix=_axis(axis), verts=bm.verts)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return _obj(name, bm, m, c)
+
+def lathe(name, profile, m, c, seg=40, axis="y"):
+    """Solid of revolution from (radius, height) points, spun round the height axis."""
+    bm = bmesh.new()
+    vs = [bm.verts.new((r, 0, y)) for r, y in profile]
+    es = [bm.edges.new((vs[i], vs[i+1])) for i in range(len(vs) - 1)]
+    bmesh.ops.spin(bm, geom=vs + es, angle=2 * math.pi, steps=seg, axis=(0, 0, 1), cent=(0, 0, 0))
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-6)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bmesh.ops.transform(bm, matrix={"z": Matrix.Identity(4), "y": Matrix.Rotation(math.radians(-90), 4, "X"), "x": Matrix.Rotation(math.radians(90), 4, "Y")}[axis], verts=bm.verts)
+    return _obj(name, bm, m, c)
+
+
+# ---------- models ----------
+
+def build_case():
+    """ATX mid-tower 210 x 450 x 450 mm, left side (-x) open, motherboard tray on +x.
+    Panels stay separate objects named "Panel ..." so Unity can give them colliders."""
+    clear_coll("Case"); c = coll("Case")
+    steel = mat("Case Steel", (0.03,0.03,0.035), metal=0.6, rough=0.45)
+    inside = mat("Case Inside", (0.05,0.05,0.055), metal=0.5, rough=0.55)
+    front_m = mat("Case Front", (0.02,0.02,0.022), metal=0.1, rough=0.6)
+    black = mat("Black", (0.005,0.005,0.005), rough=0.8)
+    brass = mat("Brass", (0.75,0.55,0.2), metal=1.0, rough=0.3)
+    silver = mat("Silver", (0.6,0.62,0.65), metal=1.0, rough=0.35)
+    led = mat("LED", (0.1,0.8,1.0), emit=4.0)
+    w, d, h, t = 0.21, 0.45, 0.45, 0.005
+    parts = []
+    tray = box("Panel Tray", (w/2 - t/2, 0, 0), (t, d, h), inside, c)
+    cut(tray, boxes("cut", [((w/2 - t/2, -d/2 + 0.115, z), (t*3, 0.018, 0.07)) for z in (0.12, 0.0, -0.12)], None, c))
+    cut(tray, boxes("cut", [((w/2 - t/2, 0.08, 0.06), (t*3, 0.1, 0.11))], None, c))       # CPU cooler cut-out
+    bevel(tray, 0.0015)
+    parts.append(tray)
+    top = box("Panel Top", (0, 0, h/2 - t/2), (w, d, t), steel, c); bevel(top, 0.002); parts.append(top)
+    bottom = box("Panel Bottom", (0, 0, -h/2 + t/2), (w, d, t), steel, c); bevel(bottom, 0.002); parts.append(bottom)
+    front = box("Panel Front", (0, -d/2 + 0.012, 0), (w, 0.024, h), front_m, c)
+    cut(front, boxes("cut", [((0, -d/2 + 0.012, -0.175 + i * 0.027), (w - 0.05, 0.05, 0.01)) for i in range(14)], None, c))
+    bevel(front, 0.004, seg=3)
+    parts.append(front)
+    parts.append(box("Front Filter", (0, -d/2 + 0.026, 0), (w - 0.03, 0.002, h - 0.04), black, c))
+    back = box("Panel Back", (0, d/2 - t/2, 0), (w, t, h), steel, c)
+    io_x, io_z = 0.068, 0.145
+    cuts = [((io_x, d/2 - t/2, io_z), (0.046, 0.03, 0.162))]
+    cuts += [((0.02, d/2 - t/2, 0.035 - i * 0.0203), (0.105, 0.03, 0.013)) for i in range(7)]
+    cuts += [((0.0, d/2 - t/2, -h/2 + t + 0.046), (0.152, 0.03, 0.088))]
+    cut(back, boxes("cut", cuts, None, c))
+    fx, fz, fr = -0.035, 0.145, 0.054
+    hexes = []
+    for i in range(-6, 7):
+        for j in range(-6, 7):
+            x = fx + i * 0.0105 + (j % 2) * 0.00525
+            z = fz + j * 0.0091
+            if (x - fx) ** 2 + (z - fz) ** 2 < (fr - 0.005) ** 2:
+                hexes.append(((x, d/2 - t/2, z), 0.0045, 0.03, "y", 6))
+    cut(back, cyls("cut", hexes, None, c))
+    parts.append(cyls("Fan Screws", [((fx + sx * 0.0525, d/2 + 0.0008, fz + sz * 0.0525), 0.0025, 0.0016, "y", 12) for sx in (-1, 1) for sz in (-1, 1)], silver, c))
+    bevel(back, 0.0015)
+    parts.append(back)
+    parts.append(boxes("Slot Covers", [((0.02, d/2 - t - 0.001, 0.035 - i * 0.0203), (0.11, 0.0012, 0.017)) for i in range(7)], silver, c))
+    parts.append(box("IO Frame", (io_x, d/2 - t - 0.0008, io_z), (0.05, 0.001, 0.166), black, c))
+    parts.append(boxes("Lips", [((-w/2 + 0.0008, 0, h/2 - t - 0.006), (0.0016, d - 0.03, 0.012)),
+                                ((-w/2 + 0.0008, 0, -h/2 + t + 0.006), (0.0016, d - 0.03, 0.012)),
+                                ((-w/2 + 0.0008, d/2 - t - 0.006, 0), (0.0016, 0.012, h - 0.02))], steel, c))
+    tray_in = w/2 - t
+    board_back, board_top = d/2 - t - 0.012, h/2 - t - 0.02
+    st = [((tray_in - 0.003, board_back + yy, board_top + zz), 0.0032, 0.006, "x", 6)
+          for zz in (-0.02, -0.142, -0.282) for yy in (-0.01, -0.124, -0.23)]
+    parts.append(cyls("Standoffs", st, brass, c))
+    parts.append(cyls("Standoff Holes", [((tray_in - 0.0061, p[0][1], p[0][2]), 0.0013, 0.0004, "x", 8) for p in st], black, c))
+    gr = boxes("Grommets", [((tray_in + 0.0012, -d/2 + 0.115, z), (0.003, 0.022, 0.074)) for z in (0.12, 0.0, -0.12)], black, c)
+    cut(gr, boxes("cut", [((tray_in + 0.0012, -d/2 + 0.115, z), (0.01, 0.014, 0.066)) for z in (0.12, 0.0, -0.12)], None, c))
+    bevel(gr, 0.001)
+    parts.append(gr)
+    parts.append(boxes("PSU Rails", [((sx * 0.06, d/2 - 0.09, -h/2 + t + 0.003), (0.012, 0.15, 0.006)) for sx in (-1, 1)], black, c))
+    parts.append(cyls("Feet", [((sx * (w/2 - 0.03), sy * (d/2 - 0.045), -h/2 - 0.006), 0.016, 0.012, "z", 20) for sx in (-1, 1) for sy in (-1, 1)], black, c))
+    parts.append(cyl("Power Button", (-0.04, -d/2 + 0.035, h/2 + 0.0015), 0.009, 0.003, silver, c, seg=32))
+    parts.append(cyl("Power LED", (-0.015, -d/2 + 0.035, h/2 + 0.0006), 0.0022, 0.0012, led, c, seg=16))
+    parts.append(boxes("USB Ports", [((0.012 + i * 0.022, -d/2 + 0.035, h/2 + 0.0004), (0.013, 0.006, 0.0008)) for i in range(2)], black, c))
+    parts.append(cyls("Audio Jacks", [((0.068 + i * 0.012, -d/2 + 0.035, h/2 + 0.0004), 0.0025, 0.0008, "z", 16) for i in range(2)], black, c))
+    panels = [o for o in parts if o.name.startswith("Panel")]
+    details = join("Details", [o for o in parts if not o.name.startswith("Panel")], c)
+    for p in panels + [details]: smooth(p)
+    parent_all("Case", panels + [details], c)
+
+
+def build_psu():
+    """ATX PSU 150 x 140 x 86 mm: fan on top (+z), AC inlet at the back (-y), modular sockets at the front (+y)."""
+    clear_coll("PSU"); c = coll("PSU")
+    body_m = mat("PSU Body", (0.02,0.02,0.022), metal=0.3, rough=0.55)
+    black = mat("Black", (0.005,0.005,0.005), rough=0.8)
+    blade_m = mat("Fan Blade", (0.035,0.035,0.04), rough=0.5)
+    silver = mat("Silver", (0.6,0.62,0.65), metal=1.0, rough=0.35)
+    grille_m = mat("Grille", (0.25,0.26,0.28), metal=0.9, rough=0.4)
+    sticker = mat("Sticker", (0.85,0.85,0.82), rough=0.7)
+    gold = mat("Gold", (0.8,0.58,0.18), metal=1.0, rough=0.3)
+    ink = mat("Ink", (0.01,0.01,0.01), rough=0.6)
+    w, d, h = 0.15, 0.14, 0.086
+    parts = []
+    body = box("Body", (0,0,0), (w, d, h), body_m, c)
+    cut(body, cyls("cut", [((0, 0, h/2), 0.058, 0.01, "z", 64)], None, c))
+    hexes = []
+    for i in range(12):
+        for j in range(7):
+            x = -0.068 + i * 0.0078 + (j % 2) * 0.0039
+            z = -0.03 + j * 0.0068
+            if x < 0.015: hexes.append(((x, -d/2, z), 0.0033, 0.006, "y", 6))
+    cut(body, cyls("cut", hexes, None, c))
+    cut(body, boxes("cut", [((0.045, -d/2, 0.006), (0.03, 0.02, 0.022)), ((0.045, -d/2, -0.024), (0.013, 0.01, 0.01))], None, c))
+    bevel(body, 0.003, seg=3)
+    parts.append(body)
+    parts.append(cyl("Fan Well", (0, 0, h/2 - 0.012), 0.058, 0.002, black, c, seg=64))
+    parts.append(blades("Blades", 9, 0.02, 0.054, 0.024, 28, h/2 - 0.006, blade_m, c))
+    parts.append(cyl("Hub", (0, 0, h/2 - 0.006), 0.02, 0.008, blade_m, c, seg=48))
+    parts.append(cyl("Hub Sticker", (0, 0, h/2 - 0.0019), 0.015, 0.0003, gold, c, seg=48))
+    parts += [torus(f"Ring {i}", (0, 0, h/2 + 0.0012), R, 0.0009, grille_m, c, seg=64, rseg=6) for i, R in enumerate((0.016, 0.028, 0.04, 0.052, 0.0585))]
+    for k in range(4):
+        parts.append(box(f"Spoke {k}", (0, 0, h/2 + 0.0012), (0.117, 0.0016, 0.0016), grille_m, c, rot=(0, 0, 45 * k)))
+    parts.append(cyls("Grille Screws", [((sx * 0.0565, sy * 0.0565, h/2 + 0.0004), 0.0028, 0.001, "z", 16) for sx in (-1,1) for sy in (-1,1)], silver, c))
+    parts.append(box("Vent Backing", (-0.027, -d/2 + 0.004, -0.009), (0.09, 0.001, 0.055), black, c))
+    parts.append(box("Inlet", (0.045, -d/2 + 0.004, 0.006), (0.03, 0.004, 0.022), black, c))
+    parts.append(boxes("Inlet Pins", [((0.045 + dx, -d/2 + 0.0065, 0.004 + dz), (0.0015, 0.008, 0.004)) for dx, dz in ((-0.007, 0), (0.007, 0), (0, 0.006))], silver, c))
+    sw = box("Switch", (0.045, -d/2 + 0.002, -0.024), (0.012, 0.006, 0.009), black, c)
+    sw.rotation_euler[0] = 0.25
+    parts.append(sw)
+    parts.append(text("Switch I", "I  O", (0.045, -d/2 - 0.0013, -0.0155), (90, 0, 0), 0.004, sticker, c))
+    socks = [((-0.045, d/2, 0.016), (0.036, 0.006, 0.015))] + [((0.0 + i * 0.022, d/2, 0.016), (0.017, 0.006, 0.011)) for i in range(3)] \
+          + [((-0.05 + i * 0.022, d/2, -0.014), (0.017, 0.006, 0.008)) for i in range(4)]
+    parts.append(boxes("Sockets", socks, black, c))
+    pins = []
+    for (x, y, z), (sx, sy, sz) in socks:
+        nx = max(2, int(sx / 0.0045))
+        for i in range(nx):
+            for j in range(2):
+                pins.append(((x - sx/2 + sx * (i + 0.5) / nx, d/2 + 0.0031, z - sz/4 + j * sz/2), (0.0022, 0.0004, 0.0022)))
+    parts.append(boxes("Socket Pins", pins, mat("Pin Holes", (0.06,0.06,0.07), rough=0.9), c))
+    parts.append(text("Modular Text", "MODULAR", (0.05, d/2 + 0.0002, -0.014), (90, 0, 180), 0.006, gold, c))
+    parts.append(box("Sticker", (w/2 + 0.0002, 0, 0), (0.0004, 0.11, 0.064), sticker, c))
+    parts.append(box("Sticker Band", (w/2 + 0.0005, 0, 0.022), (0.0003, 0.11, 0.013), gold, c))
+    parts.append(text("Watt", "650 W", (w/2 + 0.0006, 0, -0.002), (90, 0, 90), 0.016, ink, c))
+    parts.append(text("Rating", "80 PLUS GOLD  -  ATX 3.1", (w/2 + 0.0006, 0, -0.019), (90, 0, 90), 0.0065, ink, c))
+    model = join("PSU Mesh", parts, c)
+    smooth(model)
+    parent_all("PSU", [model], c)
+
+
+def build_case_fan():
+    """120 x 120 x 25 mm case fan, airflow along +y, sticker side at -y, 4-pin lead."""
+    clear_coll("Case Fan"); c = coll("Case Fan")
+    frame_m = mat("Fan Frame", (0.015,0.015,0.017), rough=0.6)
+    blade_m = mat("Fan Blade", (0.035,0.035,0.04), rough=0.5)
+    black = mat("Black", (0.005,0.005,0.005), rough=0.8)
+    gold = mat("Gold", (0.8,0.58,0.18), metal=1.0, rough=0.3)
+    s, dep = 0.12, 0.025
+    parts = []
+    fr = box("Frame", (0,0,0), (s, dep, s), frame_m, c)
+    cut(fr, cyls("cut", [((0,0,0), 0.0585, 0.05, "y", 72)], None, c))
+    cut(fr, cyls("cut", [((sx * 0.0525, 0, sz * 0.0525), 0.0022, 0.05, "y", 16) for sx in (-1,1) for sz in (-1,1)], None, c))
+    cut(fr, boxes("cut", [((0, 0, sz * (s/2 - 0.001)), (0.08, 0.017, 0.006)) for sz in (-1,1)]
+                        + [((sx * (s/2 - 0.001), 0, 0), (0.006, 0.017, 0.08)) for sx in (-1,1)], None, c))
+    bevel(fr, 0.0012, seg=2)
+    parts.append(fr)
+    parts.append(blades("Blades", 7, 0.021, 0.056, 0.032, 34, 0, blade_m, c, axis="y", sweep=24))
+    parts.append(cyl("Hub", (0, 0, 0), 0.021, 0.02, blade_m, c, axis="y", seg=48))
+    parts.append(cyl("Hub Sticker", (0, -0.0101, 0), 0.016, 0.0003, gold, c, axis="y", seg=48))
+    for k in range(3):
+        a = math.radians(90 + k * 120)
+        parts.append(box(f"Strut {k}", (math.cos(a) * 0.04, dep/2 - 0.002, math.sin(a) * 0.04), (0.04, 0.003, 0.0035), frame_m, c, rot=(0, -math.degrees(a), 0)))
+    parts.append(cyl("Motor Plate", (0, dep/2 - 0.002, 0), 0.02, 0.003, frame_m, c, axis="y", seg=48))
+    parts.append(cyl("Lead", (0.05, dep/2 - 0.004, -0.075), 0.0016, 0.03, black, c, axis="z", seg=10))
+    plug = box("Plug", (0.05, dep/2 - 0.004, -0.094), (0.011, 0.006, 0.009), black, c)
+    bevel(plug, 0.0008)
+    parts.append(plug)
+    fan = join("Case Fan Mesh", parts, c); smooth(fan)
+    parent_all("Case Fan", [fan], c)
+
+
+def build_thermal_paste():
+    """Thermal paste syringe, about 10 cm, nozzle and cap along +y."""
+    clear_coll("Thermal Paste"); c = coll("Thermal Paste")
+    barrel_m = mat("Syringe Barrel", (0.8,0.82,0.85), rough=0.25)
+    label_m = mat("Paste Label", (0.05,0.25,0.7), rough=0.45)
+    paste_m = mat("Paste", (0.45,0.46,0.48), metal=0.3, rough=0.5)
+    cap_m = mat("Paste Cap", (0.04,0.04,0.045), rough=0.6)
+    white = mat("Sticker", (0.85,0.85,0.82), rough=0.7)
+    parts = []
+    parts.append(lathe("Barrel", [(0, -0.03), (0.0062, -0.03), (0.0062, 0.029), (0.0056, 0.033), (0.0022, 0.036), (0.0018, 0.043), (0, 0.043)], barrel_m, c))
+    parts.append(lathe("Label", [(0.00635, -0.017), (0.00635, 0.022)], label_m, c))
+    parts.append(lathe("Paste Window", [(0.00632, 0.022), (0.00632, 0.0285)], paste_m, c))
+    parts.append(lathe("Plunger", [(0, -0.058), (0.0074, -0.058), (0.0076, -0.0565), (0.0074, -0.055), (0.0028, -0.0548), (0.0028, -0.031), (0, -0.031)], barrel_m, c))
+    fl = box("Flange", (0, -0.0305, 0), (0.026, 0.0025, 0.012), barrel_m, c); bevel(fl, 0.002, seg=3); parts.append(fl)
+    parts.append(lathe("Cap", [(0, 0.033), (0.0039, 0.033), (0.0039, 0.046), (0.0033, 0.047), (0, 0.047)], cap_m, c, seg=24))
+    parts.append(text("Paste Text", "THERMAL PASTE", (0, 0.0025, 0.00645), (0, 0, 90), 0.0035, white, c))
+    parts.append(text("Paste Spec", "4 g  8.5 W/mK", (0.0034, 0.0025, 0.0055), (0, 30, 90), 0.0022, white, c))
+    paste = join("Thermal Paste Mesh", parts, c); smooth(paste, 50)
+    parent_all("Thermal Paste", [paste], c)
+
+
+def build_screwdriver():
+    """Phillips #2 screwdriver, about 22 cm, tip along +y; fluted handle with rubber grooves."""
+    clear_coll("Screwdriver"); c = coll("Screwdriver")
+    handle_m = mat("Screwdriver Handle", (0.8,0.18,0.05), rough=0.4)
+    grip_m = mat("Screwdriver Grip", (0.02,0.02,0.022), rough=0.85)
+    steel = mat("Silver", (0.6,0.62,0.65), metal=1.0, rough=0.35)
+    parts = []
+    hd = lathe("Handle", [(0, -0.112), (0.006, -0.1115), (0.011, -0.109), (0.0145, -0.103), (0.016, -0.094), (0.0162, -0.07), (0.0155, -0.045),
+                          (0.0148, -0.028), (0.0135, -0.016), (0.011, -0.008), (0.0085, -0.004), (0.0085, 0.0), (0, 0.0)], handle_m, c, seg=48)
+    cut_mat(hd, cyls("cut", [((math.cos(math.radians(a)) * 0.0185, -0.058, math.sin(math.radians(a)) * 0.0185), 0.0045, 0.07, "y", 16) for a in range(0, 360, 60)], None, c), grip_m)
+    parts.append(hd)
+    parts.append(lathe("Ferrule", [(0, -0.001), (0.0055, -0.001), (0.0055, 0.008), (0.0035, 0.011), (0, 0.011)], steel, c, seg=24))
+    shaft = lathe("Shaft", [(0, 0.01), (0.0031, 0.01), (0.0031, 0.1), (0.0028, 0.103), (0.0012, 0.11), (0.0003, 0.1115), (0, 0.1115)], steel, c, seg=24)
+    cut(shaft, cyls("cut", [((math.cos(math.radians(a)) * 0.0024, 0.108, math.sin(math.radians(a)) * 0.0024), 0.0011, 0.009, "y", 10) for a in (45, 135, 225, 315)], None, c))
+    parts.append(shaft)
+    sd = join("Screwdriver Mesh", parts, c); smooth(sd, 40)
+    parent_all("Screwdriver", [sd], c)
+
+
+def build_gpu():
+    """Dual-fan graphics card: length along x (bracket at -x), gold fingers at -z, fans face -y.
+    The fingers' centre sits about 5 cm towards +x from the card's centre."""
+    clear_coll("GPU"); c = coll("GPU")
+    shroud_m = mat("GPU Shroud", (0.03,0.032,0.035), metal=0.4, rough=0.45)
+    accent = mat("GPU Accent", (0.45,0.47,0.5), metal=1.0, rough=0.3)
+    pcb_m = mat("PCB", (0.01,0.02,0.015), rough=0.6)
+    fin_m = mat("Heatsink", (0.55,0.56,0.58), metal=1.0, rough=0.35)
+    blade_m = mat("Fan Blade", (0.035,0.035,0.04), rough=0.5)
+    black = mat("Black", (0.005,0.005,0.005), rough=0.8)
+    gold = mat("Gold", (0.8,0.58,0.18), metal=1.0, rough=0.3)
+    silver = mat("Silver", (0.6,0.62,0.65), metal=1.0, rough=0.35)
+    back_m = mat("Backplate", (0.06,0.062,0.068), metal=0.8, rough=0.4)
+    parts = []
+    L, H = 0.215, 0.1
+    x0 = 0.0025
+    fans = [(-0.047, 0), (0.055, 0)]
+    sh = box("Shroud", (x0, -0.011, 0.002), (L, 0.022, H), shroud_m, c)
+    cut(sh, cyls("cut", [((fx, -0.011, fz), 0.0445, 0.05, "y", 72) for fx, fz in fans], None, c))
+    cut(sh, boxes("cut", [((x0, -0.0005, 0.002), (L - 0.008, 0.02, H - 0.008))], None, c))
+    bevel(sh, 0.003, seg=3)
+    parts.append(sh)
+    parts.append(boxes("Accents", [((x0, -0.0225, 0.046), (L - 0.03, 0.0012, 0.0025)), ((x0, -0.0225, -0.042), (L - 0.03, 0.0012, 0.0025)),
+                                   ((0.004, -0.0225, 0.002), (0.004, 0.0012, 0.07))], accent, c))
+    parts += [torus(f"Fan Ring {i}", (fx, -0.0222, fz), 0.0452, 0.0012, accent, c, axis="y", seg=72, rseg=8) for i, (fx, fz) in enumerate(fans)]
+    for i, (fx, fz) in enumerate(fans):
+        b = blades(f"Fan {i}", 11, 0.017, 0.043, 0.02, 30, 0, blade_m, c, axis="y", sweep=28)
+        b.location = (fx, -0.012, fz); parts.append(b)
+        parts.append(cyl(f"Hub {i}", (fx, -0.012, fz), 0.017, 0.012, blade_m, c, axis="y", seg=48))
+        parts.append(cyl(f"Hub Cap {i}", (fx, -0.0182, fz), 0.0135, 0.0004, accent, c, axis="y", seg=48))
+    parts.append(boxes("Fins", [((-0.098 + i * 0.0024, -0.0005, 0.002), (0.0005, 0.012, 0.086)) for i in range(86)], fin_m, c))
+    parts.append(cyls("Heatpipes", [((x0, 0.0035, z), 0.003, 0.2, "x", 16) for z in (-0.02, 0.0, 0.02)], mat("Copper", (0.75,0.4,0.25), metal=1.0, rough=0.3), c))
+    parts.append(box("PCB", (0.0, 0.0068, -0.003), (0.205, 0.0016, 0.1), pcb_m, c))
+    tab = box("Finger Tab", (0.05, 0.0068, -0.0575), (0.082, 0.0016, 0.011), pcb_m, c)
+    cut(tab, boxes("cut", [((0.0295, 0.0068, -0.06), (0.002, 0.01, 0.012))], None, c))    # key notch
+    parts.append(tab)
+    fingers = []
+    for i in range(62):
+        x = 0.0095 + i * 0.00132
+        if abs(x - 0.0295) < 0.0018: continue
+        for y in (0.0059, 0.0077):
+            fingers.append(((x, y, -0.0585), (0.0009, 0.0003, 0.0075)))
+    parts.append(boxes("Fingers", fingers, gold, c))
+    bp = box("Backplate", (0.0, 0.0094, -0.002), (0.2, 0.0012, 0.094), back_m, c)
+    cut(bp, boxes("cut", [((0.02 + i * 0.011, 0.0094, 0.03), (0.005, 0.01, 0.025)) for i in range(6)], None, c))
+    parts.append(bp)
+    parts.append(box("Power Socket", (0.085, 0.002, 0.052), (0.02, 0.009, 0.006), black, c))
+    parts.append(boxes("Power Pins", [((0.0785 + i * 0.0043, j * 0.004, 0.0552), (0.0025, 0.0025, 0.0004)) for i in range(4) for j in range(2)], mat("Pin Holes", (0.06,0.06,0.07), rough=0.9), c))
+    br = box("Bracket", (-0.1065, 0.0, 0.005), (0.0012, 0.02, 0.12), silver, c)
+    cut(br, boxes("cut", [((-0.1065, 0.0, -0.03 + i * 0.008), (0.01, 0.012, 0.004)) for i in range(4)], None, c))
+    parts.append(br)
+    parts.append(box("Bracket Tab", (-0.1015, 0.0, 0.0645), (0.011, 0.02, 0.0012), silver, c))
+    parts.append(boxes("Ports", [((-0.1075, 0.0, 0.012 + i * 0.016), (0.003, 0.012, 0.011)) for i in range(3)] + [((-0.1075, 0.0, 0.058), (0.003, 0.014, 0.006))], black, c))
+    gpu = join("GPU Mesh", parts, c); smooth(gpu)
+    parent_all("GPU", [gpu], c)
+
+
+def build_ssd():
+    """M.2 2280 NVMe SSD, 80 x 22 mm, gold fingers (M key) at -x, chips and label on top (+z)."""
+    clear_coll("SSD"); c = coll("SSD")
+    pcb_m = mat("SSD PCB", (0.01,0.012,0.02), rough=0.55)
+    chip = mat("Chip", (0.02,0.02,0.022), rough=0.4)
+    gold = mat("Gold", (0.8,0.58,0.18), metal=1.0, rough=0.3)
+    sticker = mat("SSD Label", (0.05,0.05,0.06), metal=0.6, rough=0.4)
+    ink = mat("Label Text", (0.85,0.85,0.82), rough=0.6)
+    parts = []
+    pcb = box("PCB", (0, 0, 0), (0.08, 0.022, 0.0008), pcb_m, c)
+    cut(pcb, cyls("cut", [((0.04, 0, 0), 0.00175, 0.01, "z", 24)], None, c))
+    cut(pcb, boxes("cut", [((-0.04, 0.0055, 0), (0.008, 0.0012, 0.01))], None, c))
+    parts.append(pcb)
+    fingers = []
+    for i in range(30):
+        y = -0.01 + i * 0.0007 + 0.0002
+        if abs(y - 0.0055) < 0.0009: continue
+        for z in (0.00042, -0.00042):
+            fingers.append(((-0.0365, y, z), (0.0035, 0.00035, 0.00005)))
+    parts.append(boxes("Fingers", fingers, gold, c))
+    parts.append(boxes("Chips", [((-0.022, 0, 0.0009), (0.012, 0.012, 0.001)), ((-0.004, 0, 0.0009), (0.009, 0.01, 0.0008)),
+                                 ((0.013, 0, 0.0009), (0.014, 0.012, 0.0011)), ((0.03, 0, 0.0009), (0.014, 0.012, 0.0011))], chip, c))
+    parts.append(box("Label", (0.004, 0, 0.0016), (0.062, 0.02, 0.0002), sticker, c))
+    parts.append(text("Label Text", "NVMe  1TB", (0.004, 0.003, 0.0018), (0, 0, 0), 0.004, ink, c))
+    parts.append(text("Label Sub", "PCIe 3.0 x4  M.2 2280", (0.004, -0.004, 0.0018), (0, 0, 0), 0.0022, ink, c))
+    ssd = join("SSD Mesh", parts, c); smooth(ssd)
+    parent_all("SSD", [ssd], c)
+
+
+if __name__ == "__main__":
+    for build in (build_case, build_psu, build_case_fan, build_thermal_paste, build_screwdriver, build_gpu, build_ssd):
+        build()

@@ -186,7 +186,7 @@ public static partial class PCBenchSetup
     }
 
     // Slides desk props (keyboard, mousepad, ...) that sit on the work mat out to the side.
-    static void ClearMat(Transform bench, GameObject desk, Vector3 forward)
+    static void ClearMat(Transform bench, GameObject desk, Vector3 forward, float maxPropHeight = 0.12f)
     {
         Vector3 side = Vector3.Cross(Vector3.up, forward);
         // The mat is 0.75 x 0.4 m; keep a small margin around it.
@@ -203,7 +203,7 @@ public static partial class PCBenchSetup
             var b = RendererBounds(t.gameObject);
             if (b.min.y > top + 0.3f * WorldScale || b.max.y < top - 0.02f * WorldScale) continue;
             if (b.size.x > 2 * halfWidth && b.size.z > 2 * halfWidth) continue; // furniture, not a prop
-            if (b.size.y > 0.12f * WorldScale) continue; // tall things like monitors stay put
+            if (b.size.y > maxPropHeight * WorldScale) continue; // tall things like monitors stay put
             Vector3 local = b.center - bench.position;
             float along = Vector3.Dot(local, forward), across = Vector3.Dot(local, side);
             float extentAcross = Mathf.Abs(side.x) * b.extents.x + Mathf.Abs(side.z) * b.extents.z;

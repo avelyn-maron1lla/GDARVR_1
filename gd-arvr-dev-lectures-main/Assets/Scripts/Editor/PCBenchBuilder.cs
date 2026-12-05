@@ -24,10 +24,6 @@ public static partial class PCBenchSetup
     {
         var dark = Mat("Dark", new Color(0.08f, 0.08f, 0.09f));
         var gold = Mat("Gold", new Color(0.85f, 0.65f, 0.25f));
-        var silver = Mat("Silver", new Color(0.75f, 0.77f, 0.8f));
-        var shroud = Mat("Shroud", new Color(0.22f, 0.24f, 0.27f));
-        var ssdBoard = Mat("SSD", new Color(0.1f, 0.15f, 0.3f));
-        var label = Mat("Label", new Color(0.9f, 0.9f, 0.9f));
         var slot = Mat("Slot", new Color(0.15f, 0.15f, 0.17f));
 
         var mat = Box(root, "Work Mat", new Vector3(0, MatTop / 2, 0), new Vector3(0.75f, MatTop, 0.4f), Mat("Mat", new Color(0.12f, 0.13f, 0.14f)));
@@ -96,11 +92,9 @@ public static partial class PCBenchSetup
                 new Vector3(i == 0 ? -0.15f : -0.04f, 0, -0.015f), Quaternion.Euler(0, 90, 0)));
         }
 
-        // SSD (placeholder model until the team's version exists).
+        // SSD: our Blender model, gold fingers at -x towards the M.2 connector.
         var ssd = NewPart(root, "SSD");
-        Box(ssd.transform, "PCB", Vector3.zero, new Vector3(0.08f, 0.003f, 0.022f), ssdBoard);
-        Box(ssd.transform, "Controller", new Vector3(-0.02f, 0.002f, 0), new Vector3(0.012f, 0.0015f, 0.012f), dark);
-        Box(ssd.transform, "Label", new Vector3(0.015f, 0.002f, 0), new Vector3(0.035f, 0.0005f, 0.018f), label);
+        InstantiateModel("SSD", ssd.transform);
         var ssdSocket = Socket(root, "M.2 Socket", ssd, Quaternion.identity, Top(root, m2), Vector3.zero, 0f);
         parts.Add(Finish(ssd, new[] { ssdSocket }, new[] { m2 }, 0.04f, 25f,
             "SSD", "Samsung 980 1TB NVMe M.2", "Samsung",
@@ -110,15 +104,11 @@ public static partial class PCBenchSetup
             "Next, storage. Lay the SSD flat on the M.2 slot between the CPU and the graphics card slot.",
             new Vector3(-0.26f, 0, -0.015f), Quaternion.identity));
 
-        // Graphics card (placeholder: the team's GraphicsCard prefab is still empty).
+        // Graphics card: our Blender model (the team's GraphicsCard prefab is still empty).
         var gpu = NewPart(root, "GPU");
-        Box(gpu.transform, "Shroud", Vector3.zero, new Vector3(0.22f, 0.1f, 0.035f), shroud);
-        Cylinder(gpu.transform, "Fan 1", new Vector3(-0.05f, 0, -0.018f), new Vector3(0.07f, 0.002f, 0.07f), dark);
-        Cylinder(gpu.transform, "Fan 2", new Vector3(0.05f, 0, -0.018f), new Vector3(0.07f, 0.002f, 0.07f), dark);
-        Box(gpu.transform, "Bracket", new Vector3(-0.111f, 0.005f, 0), new Vector3(0.002f, 0.12f, 0.02f), silver);
-        Box(gpu.transform, "PCIe Contacts", new Vector3(0.05f, -0.054f, 0), new Vector3(0.08f, 0.008f, 0.003f), gold);
+        InstantiateModel("GPU", gpu.transform);
         // The contacts sit 5 cm right of the card's centre; put them over the slot.
-        var gpuSocket = Socket(root, "PCIe Socket", gpu, Quaternion.identity, Top(root, pcie), new Vector3(-0.05f, 0, 0), -0.004f);
+        var gpuSocket = Socket(root, "PCIe Socket", gpu, Quaternion.identity, Top(root, pcie), new Vector3(-0.048f, 0, 0), -0.004f);
         parts.Add(Finish(gpu, new[] { gpuSocket }, new[] { pcie }, 0.06f, 30f,
             "GPU", "NVIDIA GeForce RTX 4060 8GB", "NVIDIA (board partner card)",
             "8 GB GDDR6\nPCIe 4.0 x8, fits an x16 slot\n115 W, one 8-pin power plug",
