@@ -12,6 +12,8 @@ public class InventoryPanel : MonoBehaviour
     public Button[] rows;
     public TMP_Text[] rowLabels;
     public TMP_Text footer;
+    [Tooltip("The challenge clock, set by GameSession.")]
+    public TMP_Text timer;
     public Button resetButton;
 
     private string[] shown;

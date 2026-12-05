@@ -118,6 +118,7 @@ public static partial class PCBenchSetup
             new Vector3(0.40f, 0, 0.13f), Quaternion.identity);
         pastePart.installedVisual = blob;
         pastePart.requires = new[] { board };
+        pastePart.needs = new[] { cpu };
         parts.Add(pastePart);
 
         // CPU cooler: flat on the CPU, any of the four quarter turns.
@@ -139,6 +140,7 @@ public static partial class PCBenchSetup
             "Now the CPU cooler: set it flat on the CPU, fan side up.",
             new Vector3(0.40f, 0, -0.07f), Quaternion.identity);
         coolerPart.requires = new[] { pastePart };
+        coolerPart.needs = new[] { cpu };
         assembly.mountedParts = new[] { coolerPart };
         parts.Add(coolerPart);
 

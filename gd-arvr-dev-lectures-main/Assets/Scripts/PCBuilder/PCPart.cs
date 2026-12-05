@@ -34,8 +34,10 @@ public class PCPart : MonoBehaviour
     public Renderer[] socketIndicators;
     public float snapDistance = 0.06f;
     public float snapAngle = 30f;
-    [Tooltip("Parts that must be installed before this one fits.")]
+    [Tooltip("Parts that must be installed before this one fits (build order; Leisure mode skips it).")]
     public PCPart[] requires;
+    [Tooltip("Parts that must physically be in place first, in every mode (the CPU under the paste).")]
+    public PCPart[] needs;
     [Tooltip("Screws that hold the part once installed. When they are all tight it cannot be picked up.")]
     public PCScrew[] screws;
     [Tooltip("Shown instead of the part once it is installed (the paste on the CPU); the part itself hides.")]
@@ -199,10 +201,25 @@ public class PCPart : MonoBehaviour
     {
         get
         {
-            if (requires != null)
+            if (needs != null)
+                foreach (var part in needs)
+                    if (part != null && !part.IsInstalled) return part;
+            if (requires != null && GameSession.OrderRules)
                 foreach (var part in requires)
                     if (part != null && !part.IsInstalled) return part;
             return null;
+        }
+    }
+
+    // Installed with something installed on top of it (the CPU under the paste or cooler).
+    public bool IsCovered
+    {
+        get
+        {
+            if (!IsInstalled) return false;
+            foreach (var part in All)
+                if (part.IsInstalled && part.needs != null && Array.IndexOf(part.needs, this) >= 0) return true;
+            return false;
         }
     }
 
@@ -301,10 +318,11 @@ public class PCPart : MonoBehaviour
         wasRaySelected = raySelected;
     }
 
-    // Locked parts and parts screwed down cannot be grabbed; pointing at them still works.
+    // Locked parts, parts screwed down or covered, and every part while the start menu is up cannot
+    // be grabbed; pointing at them still works.
     private void ApplyLock()
     {
-        bool off = locked || IsSecured;
+        bool off = locked || IsSecured || IsCovered || !GameSession.Playing;
         if (grabOff == off) return;
         grabOff = off;
         foreach (var behaviour in grabInteractables) behaviour.enabled = !off;
@@ -431,7 +449,8 @@ public class PCPart : MonoBehaviour
             if (r == null) continue;
             if (!SlotColors.ContainsKey(r)) SlotColors[r] = GetColor(r.sharedMaterial);
             var m = r.material;
-            bool lit = on && (sockets[i] == AlignedSocket || !IsOccupied(sockets[i]));
+            // Free slots glow teal only with hints on; the slot it lines up with is always green.
+            bool lit = on && (sockets[i] == AlignedSocket || (GameSession.ShowHints && !IsOccupied(sockets[i])));
             Color c = !lit ? SlotColors[r] : sockets[i] == AlignedSocket ? Green : Teal;
             SetColor(m, c);
             if (!m.HasProperty(EmissionId)) continue;

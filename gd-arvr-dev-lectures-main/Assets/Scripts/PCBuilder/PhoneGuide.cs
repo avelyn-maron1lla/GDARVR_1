@@ -39,6 +39,13 @@ public class PhoneGuide : MonoBehaviour
         MessageChanged?.Invoke();
     }
 
+    // Starts the messages over: with the boss's intro (Story) or straight at the current goal.
+    public void Restart(bool withIntro)
+    {
+        page = withIntro ? 0 : introMessages.Length;
+        Render();
+    }
+
     // The current goal; shown once the intro is done.
     public void SetObjective(string text)
     {

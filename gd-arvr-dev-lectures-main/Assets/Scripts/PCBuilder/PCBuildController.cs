@@ -22,6 +22,10 @@ public class PCBuildController : MonoBehaviour
     [TextArea] public string screwMessage =
         "Screw the {0} down: touch the screwdriver tip to each glowing screw. The screwdriver is on the shelf.";
     [TextArea] public string waitingMessage = "Finish the motherboard on the other desk first, then bring it here.";
+    [TextArea] public string leisureMessage = "Free build: put the parts in any order. Point at a part to read about it.";
+    [TextArea] public string challengeMessage = "Challenge: {0} The clock stops when the stage is done.";
+    [Tooltip("What this stage is, for the challenge message.")]
+    public string stageName = "Stage 1, the motherboard.";
     [Tooltip("The stage that must be complete before this one starts.")]
     public PCBuildController previousStage;
     public PCBuildController nextStage;
@@ -208,10 +212,9 @@ public class PCBuildController : MonoBehaviour
         foreach (var part in parts)
             if (!IsDone(part)) { next = part; break; }
         bool complete = next == null;
-        bool waiting = previousStage != null && !previousStage.IsComplete;
+        bool waiting = previousStage != null && !previousStage.IsComplete && GameSession.OrderRules;
         if (phone != null)
-            phone.SetObjective(waiting ? waitingMessage : complete ? completeMessage
-                : next.IsInstalled ? string.Format(screwMessage, next.partName) : next.guideHint);
+            phone.SetObjective(waiting ? waitingMessage : complete ? completeMessage : NextStep(next));
         bool wasComplete = IsComplete;
         IsComplete = complete;
         if (complete && !wasComplete)
@@ -221,6 +224,22 @@ public class PCBuildController : MonoBehaviour
             onBuildComplete?.Invoke();
         }
         if (complete != wasComplete && nextStage != null) nextStage.RefreshProgress();
+    }
+
+    // The phone's goal for the next part: the full guide with hints on, a short line without.
+    private string NextStep(PCPart next)
+    {
+        if (GameSession.Mode == GameMode.Leisure) return leisureMessage;
+        if (GameSession.Mode == GameMode.Challenge) return string.Format(challengeMessage, stageName);
+        if (!GameSession.ShowHints)
+            return next.IsInstalled ? $"Next: screw down the {next.partName}." : $"Next: the {next.partName}.";
+        return next.IsInstalled ? string.Format(screwMessage, next.partName) : next.guideHint;
+    }
+
+    // Puts every part of this stage in and screws it down (Challenge Stage 2 starts this way).
+    public void CompleteInstantly()
+    {
+        for (int i = 0; i < 50 && DebugAdvance(); i++) { }
     }
 
     // Debug: installs the next part, or drives its screws if it is in but loose. False when done.
@@ -239,7 +258,7 @@ public class PCBuildController : MonoBehaviour
 
     private void Play(AudioClip clip, Vector3 at)
     {
-        if (clip != null) AudioSource.PlayClipAtPoint(clip, at, volume);
+        if (clip != null) AudioSource.PlayClipAtPoint(clip, at, volume * GameSession.EffectsVolume);
     }
 
     // Short sine notes one after another (0 Hz is a rest), with a quick fade on each note.
