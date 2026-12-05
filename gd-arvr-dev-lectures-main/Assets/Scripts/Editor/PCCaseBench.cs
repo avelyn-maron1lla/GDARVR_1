@@ -84,6 +84,20 @@ public static partial class PCBenchSetup
         boardSocket.localRotation = boardRot;
         boardSocket.localPosition = P(0.094f, boardY, boardZ) + boardRot * boardOffset;
         board.sockets = new[] { boardSocket };
+        // Where the board goes: a plate the board's size on the tray under the standoff tops, which
+        // glows like the other slots while the board is held, and a light band along its I/O edge so
+        // it shows which way the board faces. Socket space is the board's own (no rotation on it).
+        Vector3 boardPos = board.transform.localPosition;
+        var footprint = Box(boardSocket, "Motherboard Footprint", new Vector3(plate.center.x, plate.min.y - 0.0055f, plate.center.z) - boardPos,
+            new Vector3(plate.size.x, 0.0005f, plate.size.z), Mat("Board Footprint", new Color(0.2f, 0.22f, 0.25f)));
+        var io = LocalBounds(stage1Root, assembly.ports);
+        Box(boardSocket, "Motherboard Footprint I/O", new Vector3(plate.min.x + 0.008f, plate.min.y - 0.0052f, io.center.z) - boardPos,
+            new Vector3(0.016f, 0.0005f, io.size.z), Mat("Board Footprint IO", new Color(0.72f, 0.74f, 0.78f)));
+        // The I/O band is under the case's back edge from above, so the CPU socket is marked too.
+        Vector3 cpuAt = stage1Root.InverseTransformPoint(stage1.parts[0].sockets[0].position);
+        Box(boardSocket, "Motherboard Footprint CPU", new Vector3(cpuAt.x, plate.min.y - 0.0052f, cpuAt.z) - boardPos,
+            new Vector3(0.04f, 0.0005f, 0.04f), Mat("Board Footprint IO", new Color(0.72f, 0.74f, 0.78f)));
+        board.socketIndicators = new[] { footprint.GetComponent<Renderer>() };
         board.restAreas = new[] { root };
         float boardThickness = plate.size.y;
         var boardScrews = new List<PCScrew>();
@@ -123,6 +137,7 @@ public static partial class PCBenchSetup
         pastePart.installedVisual = blob;
         pastePart.requires = new[] { board };
         pastePart.needs = new[] { cpu };
+        GhostSlots(pastePart);
         parts.Add(pastePart);
 
         // CPU cooler: flat on the CPU, any of the four quarter turns.
@@ -146,6 +161,7 @@ public static partial class PCBenchSetup
         coolerPart.requires = new[] { pastePart };
         coolerPart.needs = new[] { cpu };
         assembly.mountedParts = new[] { coolerPart };
+        GhostSlots(coolerPart);
         parts.Add(coolerPart);
 
         // PSU: in the bay at the bottom of the case, power socket out through the back panel.
@@ -166,6 +182,7 @@ public static partial class PCBenchSetup
         foreach (var (dx, dz) in new[] { (-0.066f, -0.034f), (0.066f, -0.034f), (-0.066f, 0.034f), (0.066f, 0.034f) })
             psuScrews.Add(Screw(root, psuPart, P(dx, 0.225f, -0.17f + dz), outOfBack));
         psuPart.screws = psuScrews.ToArray();
+        GhostSlots(psuPart);
         parts.Add(psuPart);
 
         // Case fan: behind the honeycomb grille on the back panel, blowing out.
@@ -186,6 +203,7 @@ public static partial class PCBenchSetup
         foreach (var (dx, dz) in new[] { (-0.0525f, -0.0525f), (0.0525f, -0.0525f), (-0.0525f, 0.0525f), (0.0525f, 0.0525f) })
             fanScrews.Add(Screw(root, fanPart, P(-0.035f + dx, 0.225f, 0.145f + dz), outOfBack));
         fanPart.screws = fanScrews.ToArray();
+        GhostSlots(fanPart);
         parts.Add(fanPart);
 
         // Screwdriver: on the shelf. Its tip is the model's +z end.

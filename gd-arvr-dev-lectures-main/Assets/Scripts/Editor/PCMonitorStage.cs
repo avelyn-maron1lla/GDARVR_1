@@ -243,7 +243,9 @@ public static partial class PCBenchSetup
         InstantiateModel(plug.model, go.transform);
         FixedEnd(go.transform, "Cable End", new Vector3(0, 0, plug.back), Vector3.forward);
         var sockets = flipped != null ? new[] { socket, flipped } : new[] { socket };
-        return Finish(go, sockets, new Renderer[0], 0.03f, 35f, name, fullName, "Cable", specs, functions, connections, hint, rest, restRotation);
+        var part = Finish(go, sockets, new Renderer[0], 0.03f, 35f, name, fullName, "Cable", specs, functions, connections, hint, rest, restRotation);
+        GhostSlots(part);
+        return part;
     }
 
     // A point where a cable leaves something, +z along the cable.

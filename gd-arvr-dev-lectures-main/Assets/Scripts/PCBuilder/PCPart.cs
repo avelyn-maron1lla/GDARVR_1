@@ -30,8 +30,10 @@ public class PCPart : MonoBehaviour
     [Header("Installation")]
     [Tooltip("Poses the part can be installed at, e.g. both DIMM slots for a RAM stick.")]
     public Transform[] sockets;
-    [Tooltip("Slot renderers that light up, one per socket.")]
+    [Tooltip("Slot renderers that light up, one per socket. Sockets may share one.")]
     public Renderer[] socketIndicators;
+    [Tooltip("The indicators are see-through copies of the part, shown only while lit.")]
+    public bool ghostIndicators;
     public float snapDistance = 0.06f;
     public float snapAngle = 30f;
     [Tooltip("Parts that must be installed before this one fits (build order; Leisure mode skips it).")]
@@ -327,7 +329,8 @@ public class PCPart : MonoBehaviour
 
         Color? tint = null;
         if (IsHeld) tint = Problem != null || WrongSlotOwner != null ? Red : IsAligned || toolGood ? Green : Teal;
-        else if (IsHovered || raySelected || Time.time < flashUntil) tint = Teal;
+        // Untinted while turned for inspection (and springing back), so its own colours show.
+        else if (!inspecting && !springing && (IsHovered || raySelected || Time.time < flashUntil)) tint = Teal;
         SetTint(tint);
         LightSlots(IsHeld || IsHovered || raySelected || Time.time < flashUntil);
 
@@ -547,9 +550,20 @@ public class PCPart : MonoBehaviour
             if (!SlotColors.ContainsKey(r)) SlotColors[r] = GetColor(r.sharedMaterial);
             var m = r.material;
             // Free slots glow teal only with hints on; the slot it lines up with is always green.
-            bool lit = on && (sockets[i] == AlignedSocket || (GameSession.ShowHints && !IsOccupied(sockets[i])));
-            Color c = !lit ? SlotColors[r] : sockets[i] == AlignedSocket ? Green : Teal;
+            // Sockets sharing an indicator (a plug that fits either way up) light it once.
+            if (Array.IndexOf(socketIndicators, r) < i) continue;
+            bool aligned = false, free = false;
+            for (int j = i; j < socketIndicators.Length && j < sockets.Length; j++)
+                if (socketIndicators[j] == r)
+                {
+                    aligned |= sockets[j] == AlignedSocket;
+                    free |= !IsOccupied(sockets[j]);
+                }
+            bool lit = on && (aligned || (GameSession.ShowHints && free));
+            Color c = !lit ? SlotColors[r] : aligned ? Green : Teal;
+            c.a = SlotColors[r].a;   // a see-through indicator stays see-through
             SetColor(m, c);
+            if (ghostIndicators) r.enabled = lit;
             if (!m.HasProperty(EmissionId)) continue;
             m.EnableKeyword("_EMISSION");
             m.SetColor(EmissionId, lit ? c * 0.7f : Color.black);

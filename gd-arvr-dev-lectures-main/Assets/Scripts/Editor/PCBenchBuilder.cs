@@ -364,6 +364,56 @@ public static partial class PCBenchSetup
         return box;
     }
 
+    // A see-through box the size of the part, at its socket: the part's slot indicator where there is no
+    // slot on a model to light (PCPart.ghostIndicators shows it only while lit). The socket's space
+    // is the part's own space once installed, so the part's own bounds line up.
+    static Renderer Ghost(Transform socket, GameObject part)
+    {
+        var own = LocalBounds(part.transform, part);
+        var box = Box(socket, part.name + " Ghost", own.center, own.size, GhostMaterial());
+        var r = box.GetComponent<Renderer>();
+        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        r.enabled = false;
+        // A socket on another part (the GPU's ports): the ghost goes under that part's own socket at
+        // the same pose, so it is not part of the GPU (its tint, bounds and the board's grip check).
+        var host = socket.GetComponentInParent<PCPart>();
+        if (host != null && host.sockets.Length > 0)
+        {
+            box.transform.SetParent(host.transform, true);
+            Vector3 position = box.transform.localPosition, scale = box.transform.localScale;
+            Quaternion rotation = box.transform.localRotation;
+            box.transform.SetParent(host.sockets[0], false);
+            box.transform.localPosition = position;
+            box.transform.localRotation = rotation;
+            box.transform.localScale = scale;
+        }
+        return r;
+    }
+
+    // One ghost at the part's first socket, lit for all of them (the cooler's quarter turns, a plug
+    // either way up).
+    static void GhostSlots(PCPart part)
+    {
+        var ghost = Ghost(part.sockets[0], part.gameObject);
+        part.socketIndicators = System.Array.ConvertAll(part.sockets, s => ghost);
+        part.ghostIndicators = true;
+    }
+
+    static Material GhostMaterial()
+    {
+        var m = Mat("Slot Ghost", new Color(0.1f, 0.8f, 0.8f, 0.35f));
+        m.SetFloat("_Surface", 1f);
+        m.SetFloat("_Blend", 0f);
+        m.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+        m.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+        m.SetFloat("_ZWrite", 0f);
+        m.SetOverrideTag("RenderType", "Transparent");
+        m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+        m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+        EditorUtility.SetDirty(m);
+        return m;
+    }
+
     static GameObject Cylinder(Transform parent, string name, Vector3 position, Vector3 size, Material material)
     {
         var c = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
