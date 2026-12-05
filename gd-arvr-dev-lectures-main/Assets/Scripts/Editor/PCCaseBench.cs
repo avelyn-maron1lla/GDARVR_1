@@ -72,19 +72,23 @@ public static partial class PCBenchSetup
         var board = assembly.board;
         var parts = new List<PCPart>();
 
-        // Motherboard: its bottom on the four standoff tops (case x 0.094), centred at y 0.06, z 0.04.
+        // Motherboard: its bottom on the four standoff tops (case x 0.094), centred at y 0.1145, z 0.035,
+        // standing like in a real tower: I/O edge (its -x on the Stage 1 bench) against the back panel,
+        // CPU at the top, the graphics card's bracket in the top expansion slot.
+        const float boardY = 0.1145f, boardZ = 0.035f;
         var plate = LocalBounds(stage1Root, assembly.outline);
         Vector3 boardOffset = board.transform.localPosition - new Vector3(plate.center.x, plate.min.y, plate.center.z);
+        Quaternion boardRot = pcRot * Quaternion.LookRotation(Vector3.up, Vector3.left);   // bench -x -> case back, y -> out of the tray, z -> case top
         var boardSocket = new GameObject("Motherboard Socket").transform;
         boardSocket.SetParent(root, false);
-        boardSocket.localRotation = outOfTray;
-        boardSocket.localPosition = P(0.094f, 0.06f, 0.04f) + outOfTray * boardOffset;
+        boardSocket.localRotation = boardRot;
+        boardSocket.localPosition = P(0.094f, boardY, boardZ) + boardRot * boardOffset;
         board.sockets = new[] { boardSocket };
         board.restAreas = new[] { root };
         float boardThickness = plate.size.y;
         var boardScrews = new List<PCScrew>();
-        foreach (var (dy, dz) in new[] { (-0.138f, -0.088f), (0.138f, -0.088f), (-0.138f, 0.088f), (0.138f, 0.088f) })
-            boardScrews.Add(Screw(root, board, P(0.094f - boardThickness, 0.06f + dy, 0.04f + dz), outOfTray));
+        foreach (var (dy, dz) in new[] { (-0.088f, -0.138f), (0.088f, -0.138f), (-0.088f, 0.138f), (0.088f, 0.138f) })
+            boardScrews.Add(Screw(root, board, P(0.094f - boardThickness, boardY + dy, boardZ + dz), outOfTray));
         board.screws = boardScrews.ToArray();
         parts.Add(board);
 
@@ -221,6 +225,7 @@ public static partial class PCBenchSetup
         controller.inventory.transform.localPosition = new Vector3(-0.66f, 0.36f, -0.02f);
         controller.inventory.transform.localRotation = Quaternion.Euler(0, -30, 0);
         controller.phone = stage1.phone;   // one phone for both stages
+        BuildMonitorStage(root, backEdge, stage1, controller);
     }
 
     // A socket under the Stage 1 CPU socket, so it rides along when the board is carried.
@@ -249,20 +254,20 @@ public static partial class PCBenchSetup
         return screw;
     }
 
-    // Two wall rails standing on the back of the desk, a shelf across them at chest height of a
-    // seated player, and two brackets under it. Tools rest on the shelf. Returns the shelf's top.
+    // Two wall rails standing on the back of the desk, a shelf across them above the monitor,
+    // and two brackets under it. Tools rest on the shelf. Returns the shelf's top.
     static float BuildToolShelf(Transform root, float backEdge)
     {
         var shelfRoot = new GameObject("Tool Shelf").transform;
         shelfRoot.SetParent(root, false);
-        const float shelfHeight = 0.32f, shelfDepth = 0.18f, shelfWidth = 0.7f, railX = 0.28f;
+        const float shelfHeight = 0.52f, shelfDepth = 0.18f, shelfWidth = 0.7f, railX = 0.28f;
         float wallZ = backEdge - 0.01f;
 
         for (int i = 0; i < 2; i++)
         {
             float x = i == 0 ? -railX : railX;
             var rail = Storage("Wall Rack Rail", shelfRoot, $"Rail {i + 1}");
-            FitAxis(root, rail, 1, 0.5f);
+            FitAxis(root, rail, 1, 0.7f);
             PlaceAt(root, rail, new Vector3(x, MatTop, wallZ), new Vector3(0.5f, 0, 1));
 
             var bracket = Storage("Wall Rack Support", shelfRoot, $"Bracket {i + 1}");

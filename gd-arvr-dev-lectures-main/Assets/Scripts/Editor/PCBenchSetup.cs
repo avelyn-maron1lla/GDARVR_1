@@ -120,6 +120,7 @@ public static partial class PCBenchSetup
             Quaternion.LookRotation(forward, Vector3.up));
         ClearStandingSpot(player, forward);
         AddCaseArea(root.transform, root.GetComponent<PCBuildController>());
+        ReplaceRoomMonitors(root.transform);
         BuildModes(root.transform);
 
         EnsureFolder(PrefabFolder);

@@ -223,10 +223,13 @@ def build_case():
     silver = mat("Silver", (0.6,0.62,0.65), metal=1.0, rough=0.35)
     led = mat("LED", (0.1,0.8,1.0), emit=4.0)
     w, d, h, t = 0.21, 0.45, 0.45, 0.005
+    # The team's 300 x 200 mm motherboard stands with its long side vertical, I/O edge against the
+    # back panel: board centre y 0.1145, z 0.035 (PCCaseBench.cs uses the same numbers).
+    by, bz = 0.1145, 0.035
     parts = []
     tray = box("Panel Tray", (w/2 - t/2, 0, 0), (t, d, h), inside, c)
     cut(tray, boxes("cut", [((w/2 - t/2, -d/2 + 0.115, z), (t*3, 0.018, 0.07)) for z in (0.12, 0.0, -0.12)], None, c))
-    cut(tray, boxes("cut", [((w/2 - t/2, 0.08, 0.06), (t*3, 0.1, 0.11))], None, c))       # CPU cooler cut-out
+    cut(tray, boxes("cut", [((w/2 - t/2, by + 0.004, bz + 0.08), (t*3, 0.1, 0.11))], None, c))       # CPU cooler cut-out
     bevel(tray, 0.0015)
     parts.append(tray)
     top = box("Panel Top", (0, 0, h/2 - t/2), (w, d, t), steel, c); bevel(top, 0.002); parts.append(top)
@@ -237,9 +240,12 @@ def build_case():
     parts.append(front)
     parts.append(box("Front Filter", (0, -d/2 + 0.026, 0), (w - 0.03, 0.002, h - 0.04), black, c))
     back = box("Panel Back", (0, d/2 - t/2, 0), (w, t, h), steel, c)
-    io_x, io_z = 0.068, 0.145
-    cuts = [((io_x, d/2 - t/2, io_z), (0.046, 0.03, 0.162))]
-    cuts += [((0.02, d/2 - t/2, 0.035 - i * 0.0203), (0.105, 0.03, 0.013)) for i in range(7)]
+    # I/O cut-out for the board's 21 cm I/O strip; expansion slots lined up with the graphics card's
+    # bracket (top slot, z 0.009).
+    io_x, io_z = 0.08, bz + 0.0395
+    slot_x, slot_z = 0.0095, bz - 0.026     # top slot centred on the GPU bracket, so its ports show
+    cuts = [((io_x, d/2 - t/2, io_z), (0.028, 0.03, 0.22))]
+    cuts += [((slot_x, d/2 - t/2, slot_z - i * 0.0203), (0.11, 0.03, 0.016)) for i in range(6)]
     cuts += [((0.0, d/2 - t/2, -h/2 + t + 0.046), (0.152, 0.03, 0.088))]
     cut(back, boxes("cut", cuts, None, c))
     fx, fz, fr = -0.035, 0.145, 0.054
@@ -253,16 +259,18 @@ def build_case():
     cut(back, cyls("cut", hexes, None, c))
     bevel(back, 0.0015)
     parts.append(back)
-    parts.append(boxes("Slot Covers", [((0.02, d/2 - t - 0.001, 0.035 - i * 0.0203), (0.11, 0.0012, 0.017)) for i in range(7)], silver, c))
-    parts.append(box("IO Frame", (io_x, d/2 - t - 0.0008, io_z), (0.05, 0.001, 0.166), black, c))
+    # The top slot's cover is already out: the graphics card's bracket takes its place.
+    parts.append(boxes("Slot Covers", [((slot_x, d/2 - t - 0.001, slot_z - i * 0.0203), (0.116, 0.0012, 0.0195)) for i in range(1, 6)], silver, c))
+    frame = box("IO Frame", (io_x, d/2 - t - 0.0008, io_z), (0.034, 0.001, 0.226), black, c)
+    cut(frame, boxes("cut", [((io_x, d/2 - t - 0.0008, io_z), (0.028, 0.01, 0.22))], None, c))
+    parts.append(frame)
     parts.append(boxes("Lips", [((-w/2 + 0.0008, 0, h/2 - t - 0.006), (0.0016, d - 0.03, 0.012)),
                                 ((-w/2 + 0.0008, 0, -h/2 + t + 0.006), (0.0016, d - 0.03, 0.012)),
                                 ((-w/2 + 0.0008, d/2 - t - 0.006, 0), (0.0016, 0.012, h - 0.02))], steel, c))
     tray_in = w/2 - t
-    # Four standoffs under the corners of the team's 300 x 200 mm motherboard (300 mm front to back, holes 12 mm in),
-    # board centred at y 0.06, z 0.04. PCCaseBench.cs uses the same numbers.
-    st = [((tray_in - 0.003, 0.06 + yy, 0.04 + zz), 0.0032, 0.006, "x", 6)
-          for zz in (-0.088, 0.088) for yy in (-0.138, 0.138)]
+    # Four standoffs under the board's corner holes, 12 mm in from its edges.
+    st = [((tray_in - 0.003, by + yy, bz + zz), 0.0032, 0.006, "x", 6)
+          for zz in (-0.138, 0.138) for yy in (-0.088, 0.088)]
     parts.append(cyls("Standoffs", st, brass, c))
     parts.append(cyls("Standoff Holes", [((tray_in - 0.0061, p[0][1], p[0][2]), 0.0013, 0.0004, "x", 8) for p in st], black, c))
     gr = boxes("Grommets", [((tray_in + 0.0012, -d/2 + 0.115, z), (0.003, 0.022, 0.074)) for z in (0.12, 0.0, -0.12)], black, c)
@@ -461,7 +469,7 @@ def build_cpu_cooler():
 
 def build_gpu():
     """Dual-fan graphics card: length along x (bracket at -x), gold fingers at -z, fans face -y.
-    The fingers' centre sits about 5 cm towards +x from the card's centre."""
+    The fingers' centre sits on the card's centre line (x 0.0015), 10.8 cm from the bracket like a real card."""
     clear_coll("GPU"); c = coll("GPU")
     shroud_m = mat("GPU Shroud", (0.03,0.032,0.035), metal=0.4, rough=0.45)
     accent = mat("GPU Accent", (0.45,0.47,0.5), metal=1.0, rough=0.3)
@@ -492,13 +500,14 @@ def build_gpu():
     parts.append(boxes("Fins", [((-0.098 + i * 0.0024, -0.0005, 0.002), (0.0005, 0.012, 0.086)) for i in range(86)], fin_m, c))
     parts.append(cyls("Heatpipes", [((x0, 0.0035, z), 0.003, 0.2, "x", 16) for z in (-0.02, 0.0, 0.02)], mat("Copper", (0.75,0.4,0.25), metal=1.0, rough=0.3), c))
     parts.append(box("PCB", (0.0, 0.0068, -0.003), (0.205, 0.0016, 0.1), pcb_m, c))
-    tab = box("Finger Tab", (0.05, 0.0068, -0.0575), (0.082, 0.0016, 0.011), pcb_m, c)
-    cut(tab, boxes("cut", [((0.0295, 0.0068, -0.06), (0.002, 0.01, 0.012))], None, c))    # key notch
+    fx = -0.0485    # fingers' shift from the first export, towards the bracket
+    tab = box("Finger Tab", (0.05 + fx, 0.0068, -0.0575), (0.082, 0.0016, 0.011), pcb_m, c)
+    cut(tab, boxes("cut", [((0.0295 + fx, 0.0068, -0.06), (0.002, 0.01, 0.012))], None, c))    # key notch
     parts.append(tab)
     fingers = []
     for i in range(62):
-        x = 0.0095 + i * 0.00132
-        if abs(x - 0.0295) < 0.0018: continue
+        x = 0.0095 + fx + i * 0.00132
+        if abs(x - (0.0295 + fx)) < 0.0018: continue
         for y in (0.0059, 0.0077):
             fingers.append(((x, y, -0.0585), (0.0009, 0.0003, 0.0075)))
     parts.append(boxes("Fingers", fingers, gold, c))
@@ -572,6 +581,52 @@ def build_phone():
     parent_all("Phone", [phone], c)
 
 
+def build_monitor():
+    """24-inch monitor, 540 x 320 mm panel on a stand: base bottom at z 0, screen facing -y.
+    Ports face the back (+y) low on the rear housing: power at x -0.09, HDMI at x 0.05, DisplayPort at x 0.085,
+    their openings at y 0.038, z 0.17. PCMonitorStage.cs uses the HDMI numbers."""
+    clear_coll("Monitor"); c = coll("Monitor")
+    shell = mat("Monitor Shell", (0.025,0.026,0.03), metal=0.2, rough=0.5)
+    stand_m = mat("Monitor Stand", (0.12,0.125,0.135), metal=0.7, rough=0.35)
+    screen = mat("Monitor Screen", (0.004,0.004,0.006), rough=0.08)
+    black = mat("Black", (0.005,0.005,0.005), rough=0.8)
+    ink = mat("Label Text", (0.85,0.85,0.82), rough=0.6)
+    parts = []
+    W, H, T, bottom = 0.54, 0.32, 0.022, 0.1
+    zc = bottom + H / 2
+    panel = box("Panel", (0, 0, zc), (W, T, H), shell, c); bevel(panel, 0.004, seg=3); parts.append(panel)
+    parts.append(box("Screen", (0, -T / 2 - 0.0003, zc + 0.006), (W - 0.014, 0.0008, H - 0.026), screen, c))
+    housing = box("Rear Housing", (0, T / 2 + 0.0125, zc - 0.01), (0.34, 0.025, 0.2), shell, c); bevel(housing, 0.006, seg=3); parts.append(housing)
+    parts.append(box("Neck", (0, 0.05, 0.135), (0.05, 0.022, 0.25), stand_m, c))
+    parts.append(box("Neck Plate", (0, 0.039, 0.24), (0.09, 0.006, 0.09), stand_m, c))
+    base = box("Base", (0, 0.03, 0.006), (0.24, 0.18, 0.012), stand_m, c); bevel(base, 0.005, seg=3); parts.append(base)
+    # Ports in the rear housing, openings facing +y.
+    yb = T / 2 + 0.025
+    parts.append(box("HDMI Port", (0.05, yb, 0.17), (0.0155, 0.004, 0.006), black, c))
+    parts.append(box("DP Port", (0.085, yb, 0.17), (0.017, 0.004, 0.0065), black, c))
+    parts.append(box("Power Port", (-0.09, yb, 0.17), (0.022, 0.004, 0.016), black, c))
+    for name, x in (("HDMI", 0.05), ("DP", 0.085), ("AC", -0.09)):
+        parts.append(text(f"Label {name}", name, (x, yb + 0.0003, 0.155), (90, 0, 180), 0.006, ink, c))
+    parts.append(cyl("Power Light", (0.24, -T / 2 - 0.0002, bottom + 0.006), 0.0015, 0.0006, mat("Standby LED", (1.0,0.55,0.1), emit=3.0), c, axis="y", seg=16))
+    mon = join("Monitor Mesh", parts, c); smooth(mon, 40)
+    parent_all("Monitor", [mon], c)
+
+
+def build_hdmi_plug():
+    """HDMI cable plug: metal tip at -y (tip front at y -0.028), housing to y 0.02, strain relief to y 0.035."""
+    clear_coll("HDMI Plug"); c = coll("HDMI Plug")
+    housing_m = mat("Plug Housing", (0.02,0.02,0.022), rough=0.6)
+    silver = mat("Silver", (0.6,0.62,0.65), metal=1.0, rough=0.35)
+    black = mat("Black", (0.005,0.005,0.005), rough=0.8)
+    parts = []
+    h = box("Housing", (0, 0.002, 0), (0.021, 0.036, 0.011), housing_m, c); bevel(h, 0.002, seg=2); parts.append(h)
+    parts.append(box("Tip", (0, -0.022, 0), (0.014, 0.012, 0.0045), silver, c))
+    parts.append(box("Tip Inside", (0, -0.0281, 0), (0.011, 0.0004, 0.0025), black, c))
+    parts.append(cyl("Strain Relief", (0, 0.0275, 0), 0.0038, 0.015, housing_m, c, axis="y", seg=16, r2=0.0028))
+    plug = join("HDMI Plug Mesh", parts, c); smooth(plug, 40)
+    parent_all("HDMI Plug", [plug], c)
+
+
 if __name__ == "__main__":
-    for build in (build_case, build_psu, build_case_fan, build_thermal_paste, build_screwdriver, build_screw, build_cpu_cooler, build_gpu, build_ssd, build_phone):
+    for build in (build_case, build_psu, build_case_fan, build_thermal_paste, build_screwdriver, build_screw, build_cpu_cooler, build_gpu, build_ssd, build_phone, build_monitor, build_hdmi_plug):
         build()

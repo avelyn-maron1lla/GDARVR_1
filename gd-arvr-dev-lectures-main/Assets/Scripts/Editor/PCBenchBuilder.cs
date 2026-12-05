@@ -123,7 +123,7 @@ public static partial class PCBenchSetup
         var gpu = NewPart(root, "GPU");
         InstantiateModel("GPU", gpu.transform);
         // The contacts sit 5 cm right of the card's centre; put them over the slot.
-        var gpuSocket = Socket(root, "PCIe Socket", gpu, Quaternion.identity, Top(root, pcie), new Vector3(-0.048f, 0, 0), -0.004f);
+        var gpuSocket = Socket(root, "PCIe Socket", gpu, Quaternion.identity, Top(root, pcie), new Vector3(0.0005f, 0, 0), -0.004f);
         parts.Add(Finish(gpu, new[] { gpuSocket }, new[] { pcie }, 0.06f, 30f,
             "GPU", "NVIDIA GeForce RTX 4060 8GB", "NVIDIA (board partner card)",
             "8 GB GDDR6\nPCIe 4.0 x8, fits an x16 slot\n115 W, one 8-pin power plug",
