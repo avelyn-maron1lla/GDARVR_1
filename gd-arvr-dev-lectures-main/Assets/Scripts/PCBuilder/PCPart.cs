@@ -55,6 +55,14 @@ public class PCPart : MonoBehaviour
     [Tooltip("Benches the part may lie on; empty means its own bench.")]
     public Transform[] restAreas;
 
+    [Header("Inspect (ray + trigger drag)")]
+    [Tooltip("Metres the part lifts while it is being turned.")]
+    public float inspectLift = 0.05f;
+    [Tooltip("Degrees the part turns per degree the ray moves.")]
+    public float inspectTurn = 3f;
+    [Tooltip("Seconds it takes to spring back when the trigger is let go.")]
+    public float springSeconds = 0.35f;
+
     // Set at run time: true when holding the part at this world point is the wrong way to hold it.
     [NonSerialized] public Func<Vector3, bool> badGrip;
     [NonSerialized] public string badGripMessage;
@@ -109,6 +117,10 @@ public class PCPart : MonoBehaviour
     private Color? shownTint;
     private bool slotsLit;
     private float flashUntil;
+    private bool inspecting, springing;
+    private Vector3 inspectPosition, inspectStartDirection, springFromPosition;
+    private Quaternion inspectRotation, inspectStartRotation, springFromRotation;
+    private float liftBlend, springTime;
     private bool? grabOff;
     private bool hidden;
 
@@ -307,6 +319,7 @@ public class PCPart : MonoBehaviour
         if (IsInstalled && !IsHeld) Hold(InstalledSocket);
         CheckOffDesk();
         ApplyLock();
+        UpdateInspect(raySelected);
 
         Color? tint = null;
         if (IsHeld) tint = Problem != null || WrongSlotOwner != null ? Red : IsAligned || toolGood ? Green : Teal;
@@ -347,6 +360,8 @@ public class PCPart : MonoBehaviour
     public void ResetToStart()
     {
         bool was = IsInstalled;
+        inspecting = springing = false;
+        liftBlend = 0f;
         InstalledSocket = null;
         offDeskTime = 0f;
         if (screws != null) foreach (var s in screws) if (s != null) s.ResetScrew();
@@ -396,6 +411,84 @@ public class PCPart : MonoBehaviour
             body.isKinematic = true;
         }
         transform.SetPositionAndRotation(socket.position, socket.rotation);
+    }
+
+    // Holding the ray's trigger on a loose part lifts it a little and turns it with the ray (left and
+    // right spin it, up and down tip it). Letting go springs it back to where it was. The ray never
+    // carries the part anywhere.
+    private void UpdateInspect(bool raySelected)
+    {
+        if (body == null) return;
+        if (IsHeld)
+        {
+            // A grab takes over from inspecting.
+            inspecting = springing = false;
+            liftBlend = 0f;
+            return;
+        }
+        bool can = raySelected && !IsInstalled && !locked && GameSession.Playing;
+        Vector3? direction = can ? RayDirection() : null;
+        if (direction.HasValue && !inspecting)
+        {
+            if (!springing)
+            {
+                inspectPosition = transform.position;
+                inspectRotation = transform.rotation;
+            }
+            springing = false;
+            inspecting = true;
+            inspectStartDirection = direction.Value;
+            inspectStartRotation = transform.rotation;
+            StopBody();
+            body.isKinematic = true;
+        }
+        float scale = transform.parent != null ? transform.parent.lossyScale.y : 1f;
+        if (inspecting && direction.HasValue)
+        {
+            Vector3 from = Vector3.ProjectOnPlane(inspectStartDirection, Vector3.up);
+            Vector3 to = Vector3.ProjectOnPlane(direction.Value, Vector3.up);
+            float yaw = Vector3.SignedAngle(from, to, Vector3.up);
+            float pitch = (Mathf.Asin(Mathf.Clamp(direction.Value.y, -1f, 1f)) - Mathf.Asin(Mathf.Clamp(inspectStartDirection.y, -1f, 1f))) * Mathf.Rad2Deg;
+            Vector3 right = Vector3.Cross(Vector3.up, from.sqrMagnitude > 0.0001f ? from.normalized : Vector3.forward);
+            liftBlend = Mathf.MoveTowards(liftBlend, 1f, Time.deltaTime / 0.15f);
+            Place(inspectPosition + Vector3.up * inspectLift * scale * Mathf.SmoothStep(0f, 1f, liftBlend),
+                Quaternion.AngleAxis(yaw * inspectTurn, Vector3.up) * Quaternion.AngleAxis(-pitch * inspectTurn, right) * inspectStartRotation);
+        }
+        else if (inspecting)
+        {
+            inspecting = false;
+            springing = true;
+            springTime = 0f;
+            springFromPosition = transform.position;
+            springFromRotation = transform.rotation;
+        }
+        if (springing)
+        {
+            springTime += Time.deltaTime / Mathf.Max(0.01f, springSeconds);
+            float t = Mathf.SmoothStep(0f, 1f, springTime);
+            Place(Vector3.Lerp(springFromPosition, inspectPosition, t), Quaternion.Slerp(springFromRotation, inspectRotation, t));
+            if (springTime >= 1f)
+            {
+                springing = false;
+                liftBlend = 0f;
+                body.isKinematic = grabOff == true;
+            }
+        }
+    }
+
+    private Vector3? RayDirection()
+    {
+        if (ray == null) return null;
+        foreach (var view in ray.SelectingInteractorViews)
+            if (view is RayInteractor interactor) return interactor.Ray.direction;
+        return null;
+    }
+
+    private void Place(Vector3 position, Quaternion rotation)
+    {
+        transform.SetPositionAndRotation(position, rotation);
+        body.position = position;
+        body.rotation = rotation;
     }
 
     // Sends a loose part back to the mat once it has been lying off every desk it may use.
