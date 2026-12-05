@@ -1,0 +1,532 @@
+using System.Collections.Generic;
+using System.IO;
+using Oculus.Interaction;
+using Oculus.Interaction.Editor.QuickActions;
+using Oculus.Interaction.Surfaces;
+using TMPro;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.UI;
+
+// Builds the Stage 1 (motherboard) bench: the team's Motherboard with CPU, two DDR sticks,
+// an M.2 SSD and a graphics card, plus the info, hint, inventory and phone panels.
+// Everything is laid out in real-world metres relative to the desk top; AddBench scales the
+// finished bench to the office.
+public static partial class PCBenchSetup
+{
+    const string TeamPrefabs = "Assets/Prefabs/Objects/Motherboard/";
+    const string PreviewFolder = "Assets/Textures/PCBuilder";
+
+    static readonly Color PanelColor = new Color(0, 0, 0, 0.392f);
+    static readonly Color ButtonColor = new Color(1, 1, 1, 0.12f);
+
+    static void BuildBench(Transform root)
+    {
+        var dark = Mat("Dark", new Color(0.08f, 0.08f, 0.09f));
+        var gold = Mat("Gold", new Color(0.85f, 0.65f, 0.25f));
+        var silver = Mat("Silver", new Color(0.75f, 0.77f, 0.8f));
+        var shroud = Mat("Shroud", new Color(0.22f, 0.24f, 0.27f));
+        var ssdBoard = Mat("SSD", new Color(0.1f, 0.15f, 0.3f));
+        var label = Mat("Label", new Color(0.9f, 0.9f, 0.9f));
+        var slot = Mat("Slot", new Color(0.15f, 0.15f, 0.17f));
+
+        Box(root, "Work Mat", new Vector3(0, MatTop / 2, 0), new Vector3(0.75f, MatTop, 0.4f), Mat("Mat", new Color(0.12f, 0.13f, 0.14f)));
+
+        // The team's motherboard: 2 x 3 units, so 0.1 scale makes it 20 x 30 cm.
+        var board = InstantiateTeam("Motherboard", root);
+        board.name = "Motherboard";
+        board.transform.localPosition = new Vector3(0.17f, MatTop + 0.0075f, 0);
+        board.transform.localRotation = Quaternion.identity;
+        board.transform.localScale = Vector3.one * 0.1f;
+        float boardTop = Top(root, Find(board, "Cube")).y;
+        Renderer cpuPort = Find(board, "Cube/CPU/CPUPort");
+        Renderer dimm1 = Find(board, "Cube/SSD/Cube (1)");
+        Renderer dimm2 = Find(board, "Cube/SSD/Cube (2)");
+        Renderer pcie = Find(board, "Cube/CardPorts/Cube (1)");
+
+        // The team board has no M.2 slot yet, so add one between the CPU and the PCIe slot.
+        var m2 = Box(root, "M.2 Slot", new Vector3(0.19f, boardTop + 0.001f, 0.01f), new Vector3(0.085f, 0.002f, 0.026f), slot).GetComponent<Renderer>();
+        Box(root, "M.2 Connector", new Vector3(0.145f, boardTop + 0.003f, 0.01f), new Vector3(0.006f, 0.006f, 0.024f), dark);
+        // Pin 1 marker on the socket's near-left corner; the CPU carries a matching one.
+        var portBounds = LocalBounds(root, cpuPort.gameObject);
+        Box(root, "CPU Socket Marker", new Vector3(portBounds.min.x + 0.004f, portBounds.max.y + 0.0005f, portBounds.min.z + 0.004f),
+            new Vector3(0.005f, 0.001f, 0.005f), gold);
+
+        var parts = new List<PCPart>();
+
+        // CPU: the team's model, scaled to the socket.
+        var cpu = NewPart(root, "CPU");
+        var cpuModel = InstantiateTeam("CPU", cpu.transform);
+        float cpuSize = Mathf.Min(portBounds.size.x, portBounds.size.z) * 0.92f;
+        cpuModel.transform.localScale = Vector3.one * cpuSize;
+        var cpuBounds = LocalBounds(cpu.transform, cpuModel);
+        Box(cpu.transform, "Pin 1 Marker", new Vector3(cpuBounds.min.x + 0.0035f, cpuBounds.max.y + 0.0003f, cpuBounds.min.z + 0.0035f),
+            new Vector3(0.004f, 0.0006f, 0.004f), gold);
+        var cpuSocket = Socket(root, "CPU Socket", cpu, Quaternion.identity, Top(root, cpuPort), Vector3.zero, 0.001f);
+        parts.Add(Finish(cpu, new[] { cpuSocket }, new[] { cpuPort }, 0.04f, 25f,
+            "CPU", "AMD Ryzen 5 5600X", "AMD",
+            "6 cores / 12 threads\n3.7 GHz base, up to 4.6 GHz boost\nSocket AM4, 65 W",
+            "The central processing unit runs every program's instructions. It is the brain of the PC.",
+            "Sits in the AM4 CPU socket on the motherboard. Match the gold corner on the CPU with the one on the socket. A CPU cooler goes on top of it.",
+            "Start with the CPU. Turn it so its gold corner matches the socket's, then let go over the socket.",
+            new Vector3(-0.34f, 0, -0.01f), Quaternion.Euler(0, 90, 0)));
+
+        // RAM: two of the team's DDR sticks; either one fits either DIMM slot.
+        var dimmSockets = new Transform[2];
+        for (int i = 0; i < 2; i++)
+        {
+            var ram = NewPart(root, $"RAM {i + 1}");
+            var ramModel = InstantiateTeam("DDR", ram.transform);
+            ramModel.transform.localScale = Vector3.one * 0.1f;
+            if (i == 0)
+            {
+                // Upright, gold contacts (the model's -x edge) down, sunk 3 mm into the slot.
+                var upright = Quaternion.Euler(0, 0, 90);
+                dimmSockets[0] = Socket(root, "DIMM Slot 1", ram, upright, Top(root, dimm1), Vector3.zero, -0.003f);
+                dimmSockets[1] = Socket(root, "DIMM Slot 2", ram, upright, Top(root, dimm2), Vector3.zero, -0.003f);
+            }
+            parts.Add(Finish(ram, dimmSockets, new[] { dimm1, dimm2 }, 0.05f, 30f,
+                $"RAM {i + 1}", "Crucial 16GB DDR4-3200 UDIMM", "Micron (Crucial)",
+                "16 GB DDR4\n3200 MT/s, CL22\n288-pin DIMM, 1.2 V",
+                "Memory holds the programs and data the CPU is working on right now. It is cleared when the PC turns off.",
+                "Goes into a DDR4 DIMM slot on the motherboard, gold contacts down. Two sticks run in dual channel.",
+                i == 0 ? "Now the memory. Stand a RAM stick upright, gold edge down, and push it into a DIMM slot beside the CPU."
+                       : "Put the second RAM stick in the other DIMM slot so the two run in dual channel.",
+                new Vector3(i == 0 ? -0.15f : -0.04f, 0, -0.015f), Quaternion.Euler(0, 90, 0)));
+        }
+
+        // SSD (placeholder model until the team's version exists).
+        var ssd = NewPart(root, "SSD");
+        Box(ssd.transform, "PCB", Vector3.zero, new Vector3(0.08f, 0.003f, 0.022f), ssdBoard);
+        Box(ssd.transform, "Controller", new Vector3(-0.02f, 0.002f, 0), new Vector3(0.012f, 0.0015f, 0.012f), dark);
+        Box(ssd.transform, "Label", new Vector3(0.015f, 0.002f, 0), new Vector3(0.035f, 0.0005f, 0.018f), label);
+        var ssdSocket = Socket(root, "M.2 Socket", ssd, Quaternion.identity, Top(root, m2), Vector3.zero, 0f);
+        parts.Add(Finish(ssd, new[] { ssdSocket }, new[] { m2 }, 0.04f, 25f,
+            "SSD", "Samsung 980 1TB NVMe M.2", "Samsung",
+            "1 TB NVMe SSD\nM.2 2280, PCIe 3.0 x4\nUp to 3,500 MB/s read",
+            "Stores the operating system, programs and files, and keeps them when the power is off.",
+            "Slides into the M.2 slot on the motherboard and lies flat against the board.",
+            "Next, storage. Lay the SSD flat on the M.2 slot between the CPU and the graphics card slot.",
+            new Vector3(-0.26f, 0, -0.015f), Quaternion.identity));
+
+        // Graphics card (placeholder: the team's GraphicsCard prefab is still empty).
+        var gpu = NewPart(root, "GPU");
+        Box(gpu.transform, "Shroud", Vector3.zero, new Vector3(0.22f, 0.1f, 0.035f), shroud);
+        Cylinder(gpu.transform, "Fan 1", new Vector3(-0.05f, 0, -0.018f), new Vector3(0.07f, 0.002f, 0.07f), dark);
+        Cylinder(gpu.transform, "Fan 2", new Vector3(0.05f, 0, -0.018f), new Vector3(0.07f, 0.002f, 0.07f), dark);
+        Box(gpu.transform, "Bracket", new Vector3(-0.111f, 0.005f, 0), new Vector3(0.002f, 0.12f, 0.02f), silver);
+        Box(gpu.transform, "PCIe Contacts", new Vector3(0.05f, -0.054f, 0), new Vector3(0.08f, 0.008f, 0.003f), gold);
+        // The contacts sit 5 cm right of the card's centre; put them over the slot.
+        var gpuSocket = Socket(root, "PCIe Socket", gpu, Quaternion.identity, Top(root, pcie), new Vector3(-0.05f, 0, 0), -0.004f);
+        parts.Add(Finish(gpu, new[] { gpuSocket }, new[] { pcie }, 0.06f, 30f,
+            "GPU", "NVIDIA GeForce RTX 4060 8GB", "NVIDIA (board partner card)",
+            "8 GB GDDR6\nPCIe 4.0 x8, fits an x16 slot\n115 W, one 8-pin power plug",
+            "The graphics card draws the 3D graphics and sends the picture to the monitor.",
+            "Plugs into the top PCIe x16 slot on the motherboard. Needs 8-pin power from the PSU.",
+            "Last one: the graphics card. Stand it on its edge, fans facing you, and press it into the long PCIe slot.",
+            new Vector3(-0.22f, 0, -0.12f), Quaternion.Euler(90, 0, 0)));
+
+        foreach (var part in parts) part.preview = RenderPreview(part.gameObject);
+
+        // Controller and panels.
+        root.gameObject.AddComponent<PlayerStartFacing>();
+        var controller = root.gameObject.AddComponent<PCBuildController>();
+        controller.parts = parts.ToArray();
+        controller.infoPanel = BuildInfoPanel(root);
+        controller.hintPanel = BuildHintPanel(root);
+        controller.inventory = BuildInventory(root, controller, parts);
+        controller.phone = BuildPhone(root);
+    }
+
+    // ---------- parts ----------
+
+    static GameObject NewPart(Transform root, string name)
+    {
+        var part = new GameObject(name);
+        part.transform.SetParent(root, false);
+        return part;
+    }
+
+    // Makes a socket pose: the part in installRotation, its lowest point `sink` above the slot top
+    // (negative sinks it in), centred on the slot plus `offset`.
+    static Transform Socket(Transform root, string name, GameObject part, Quaternion installRotation,
+        Vector3 slotTop, Vector3 offset, float sink)
+    {
+        part.transform.localPosition = Vector3.zero;
+        part.transform.localRotation = installRotation;
+        var b = LocalBounds(root, part);
+        var socket = new GameObject(name).transform;
+        socket.SetParent(root, false);
+        Vector3 centre = new Vector3(b.center.x, 0, b.center.z);
+        socket.localPosition = slotTop - centre + offset + Vector3.up * (sink - b.min.y);
+        socket.localRotation = installRotation;
+        return socket;
+    }
+
+    // Collider, Meta grab (as on the props), ray hover/select, and the PCPart itself; then puts the
+    // part on the mat at restPosition (x, z) with its bottom on the mat.
+    static PCPart Finish(GameObject go, Transform[] sockets, Renderer[] indicators, float distance, float angle,
+        string partName, string fullName, string company, string specs, string functions, string connections,
+        string guideHint, Vector3 restPosition, Quaternion restRotation)
+    {
+        // One box collider around the visuals; the models' own colliders are switched off so the
+        // ray hits the part's surface.
+        go.transform.localPosition = Vector3.zero;
+        go.transform.localRotation = Quaternion.identity;
+        foreach (var c in go.GetComponentsInChildren<Collider>()) c.enabled = false;
+        var own = LocalBounds(go.transform, go);
+        var collider = go.AddComponent<BoxCollider>();
+        collider.center = own.center;
+        collider.size = own.size;
+
+        QuickActionsAPI.AddGrabInteraction(go);
+        var surface = go.AddComponent<ColliderSurface>();
+        surface.InjectCollider(collider);
+        var ray = go.AddComponent<RayInteractable>();
+        ray.InjectSurface(surface);
+
+        var p = go.AddComponent<PCPart>();
+        p.partName = partName;
+        p.fullName = fullName;
+        p.company = company;
+        p.specs = specs;
+        p.functions = functions;
+        p.connections = connections;
+        p.guideHint = guideHint;
+        p.sockets = sockets;
+        p.socketIndicators = indicators;
+        p.snapDistance = distance;
+        p.snapAngle = angle;
+
+        go.transform.localRotation = restRotation;
+        var root = go.transform.parent;
+        var b = LocalBounds(root, go);
+        go.transform.localPosition = new Vector3(restPosition.x, MatTop + 0.0005f - b.min.y, restPosition.z);
+        return p;
+    }
+
+    static GameObject InstantiateTeam(string prefab, Transform parent)
+    {
+        var asset = AssetDatabase.LoadAssetAtPath<GameObject>(TeamPrefabs + prefab + ".prefab");
+        if (asset == null) throw new System.Exception($"Team prefab not found: {TeamPrefabs}{prefab}.prefab");
+        var go = (GameObject)PrefabUtility.InstantiatePrefab(asset, parent);
+        go.transform.localPosition = Vector3.zero;
+        go.transform.localRotation = Quaternion.identity;
+        return go;
+    }
+
+    static Renderer Find(GameObject go, string path)
+    {
+        var t = go.transform.Find(path);
+        var r = t != null ? t.GetComponent<Renderer>() : null;
+        if (r == null) throw new System.Exception($"'{path}' not found in {go.name}. Has the team prefab changed?");
+        return r;
+    }
+
+    // Bounds of a renderer set in `space`'s local coordinates (exact for the bench's 90-degree turns).
+    static Bounds LocalBounds(Transform space, GameObject go)
+    {
+        bool any = false;
+        var b = new Bounds();
+        foreach (var r in go.GetComponentsInChildren<Renderer>())
+        {
+            var w = r.bounds;
+            for (int i = 0; i < 8; i++)
+            {
+                var corner = new Vector3((i & 1) == 0 ? w.min.x : w.max.x, (i & 2) == 0 ? w.min.y : w.max.y, (i & 4) == 0 ? w.min.z : w.max.z);
+                var p = space.InverseTransformPoint(corner);
+                if (!any) { b = new Bounds(p, Vector3.zero); any = true; }
+                else b.Encapsulate(p);
+            }
+        }
+        return b;
+    }
+
+    static Vector3 Top(Transform space, Renderer r)
+    {
+        var b = LocalBounds(space, r.gameObject);
+        return new Vector3(b.center.x, b.max.y, b.center.z);
+    }
+
+    static GameObject Box(Transform parent, string name, Vector3 position, Vector3 size, Material material)
+    {
+        var box = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        Object.DestroyImmediate(box.GetComponent<Collider>());
+        box.name = name;
+        box.transform.SetParent(parent, false);
+        box.transform.localPosition = position;
+        box.transform.localScale = size;
+        box.GetComponent<Renderer>().sharedMaterial = material;
+        return box;
+    }
+
+    static GameObject Cylinder(Transform parent, string name, Vector3 position, Vector3 size, Material material)
+    {
+        var c = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        Object.DestroyImmediate(c.GetComponent<Collider>());
+        c.name = name;
+        c.transform.SetParent(parent, false);
+        c.transform.localPosition = position;
+        c.transform.localRotation = Quaternion.Euler(90, 0, 0);
+        c.transform.localScale = size;
+        c.GetComponent<Renderer>().sharedMaterial = material;
+        return c;
+    }
+
+    // Renders a part on its own and saves it as the info panel's picture.
+    static Texture2D RenderPreview(GameObject part)
+    {
+        const int layer = 31, size = 256;
+        EnsureFolder(PreviewFolder);
+        string path = $"{PreviewFolder}/{part.name.Replace(' ', '_')}.png";
+        var clone = Object.Instantiate(part);
+        clone.transform.SetPositionAndRotation(new Vector3(0, -500, 0), Quaternion.Euler(-35, 30, 0) * part.transform.rotation);
+        clone.transform.localScale = part.transform.lossyScale;
+        foreach (var t in clone.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = layer;
+        var bounds = RendererBounds(clone);
+        var camGo = new GameObject("Preview Camera");
+        var lightGo = new GameObject("Preview Light");
+        var rt = new RenderTexture(size, size, 24);
+        try
+        {
+            var light = lightGo.AddComponent<Light>();
+            light.type = LightType.Directional;
+            light.cullingMask = 1 << layer;
+            light.intensity = 1.3f;
+            lightGo.transform.rotation = Quaternion.Euler(50, -30, 0);
+            var cam = camGo.AddComponent<Camera>();
+            cam.cullingMask = 1 << layer;
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = new Color(0.1f, 0.11f, 0.13f, 1);
+            cam.fieldOfView = 30;
+            float radius = bounds.extents.magnitude;
+            cam.nearClipPlane = radius * 0.05f;
+            cam.farClipPlane = radius * 10f;
+            camGo.transform.position = bounds.center + new Vector3(0, 0, -1) * radius / Mathf.Sin(15 * Mathf.Deg2Rad);
+            camGo.transform.LookAt(bounds.center);
+            cam.targetTexture = rt;
+            cam.Render();
+            var previous = RenderTexture.active;
+            RenderTexture.active = rt;
+            var tex = new Texture2D(size, size, TextureFormat.RGB24, false);
+            tex.ReadPixels(new Rect(0, 0, size, size), 0, 0);
+            tex.Apply();
+            RenderTexture.active = previous;
+            File.WriteAllBytes(path, tex.EncodeToPNG());
+            Object.DestroyImmediate(tex);
+        }
+        finally
+        {
+            Object.DestroyImmediate(clone);
+            Object.DestroyImmediate(camGo);
+            Object.DestroyImmediate(lightGo);
+            rt.Release();
+            Object.DestroyImmediate(rt);
+        }
+        AssetDatabase.ImportAsset(path);
+        return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+    }
+
+    // ---------- panels ----------
+
+    static InfoPanel BuildInfoPanel(Transform root)
+    {
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(ComponentPanelPath);
+        if (prefab == null) throw new System.Exception("ComponentUI_Sample prefab not found.");
+        var panel = (GameObject)PrefabUtility.InstantiatePrefab(prefab, root);
+        panel.name = "Info Panel";
+        FitCanvas(panel, root.TransformPoint(new Vector3(0f, 0.40f, 0f)), 0.45f);
+        var info = panel.AddComponent<InfoPanel>();
+        info.content = panel.transform.Find("Canvas").gameObject;
+        info.title = FindText(panel, "Canvas/Panel/NamePanel/Text (TMP)");
+        info.specs = FindText(panel, "Canvas/Panel/SpecsPanel/Specs");
+        info.functions = FindText(panel, "Canvas/Panel/FunctionsPanel/Scroll View/Viewport/Content/Uses");
+        info.connections = FindText(panel, "Canvas/Panel/ConnectionsPanel/Scroll View/Viewport/Content/Connections");
+        if (info.specs != null)
+        {
+            // Long spec sheets shrink to fit the specs box instead of spilling into Functions.
+            info.specs.enableAutoSizing = true;
+            info.specs.fontSizeMax = 36;
+            info.specs.fontSizeMin = 24;
+            info.specs.alignment = TextAlignmentOptions.TopLeft;
+            // Fill the whole SPECS box (the sample's text rect is only 200 x 50).
+            var specsRect = (RectTransform)info.specs.transform;
+            specsRect.anchoredPosition = new Vector2(0, -35);
+            specsRect.sizeDelta = new Vector2(820, 310);
+            info.specs.overflowMode = TextOverflowModes.Truncate;
+        }
+        info.image = panel.transform.Find("Canvas/Panel/Panel/RawImage")?.GetComponent<RawImage>();
+        info.backButton = panel.transform.Find("Canvas/Button")?.GetComponent<Button>();
+        return info;
+    }
+
+    static HintPanel BuildHintPanel(Transform root)
+    {
+        var go = new GameObject("Hint Panel");
+        go.transform.SetParent(root, false);
+        var canvas = WorldCanvas(go.transform, "Canvas", new Vector2(320, 70), 0.0008f);
+        canvas.transform.localPosition = Vector3.zero;
+        var bg = Panel(canvas.transform, "Background", PanelColor);
+        var text = Text(canvas.transform, "Label", "", 20, TextAlignmentOptions.Center, 10);
+        var hint = go.AddComponent<HintPanel>();
+        hint.content = canvas.gameObject;
+        hint.background = bg;
+        hint.label = text;
+        return hint;
+    }
+
+    static InventoryPanel BuildInventory(Transform root, PCBuildController controller, List<PCPart> parts)
+    {
+        float rowHeight = 44, top = 70;
+        float height = top + parts.Count * (rowHeight + 6) + 100;
+        var canvas = WorldCanvas(root, "Inventory", new Vector2(300, height), 0.0011f);
+        canvas.transform.localPosition = new Vector3(-0.58f, 0.34f, -0.06f);
+        canvas.transform.localRotation = Quaternion.Euler(0, -30, 0);
+        Panel(canvas.transform, "Background", PanelColor);
+        var title = Text(canvas.transform, "Title", "<b>INVENTORY</b>", 26, TextAlignmentOptions.Top, 14);
+
+        var inventory = canvas.gameObject.AddComponent<InventoryPanel>();
+        inventory.controller = controller;
+        inventory.parts = parts.ToArray();
+        inventory.rows = new Button[parts.Count];
+        inventory.rowLabels = new TMP_Text[parts.Count];
+        for (int i = 0; i < parts.Count; i++)
+        {
+            var row = UIButton(canvas.transform, $"Row {parts[i].partName}", new Vector2(260, rowHeight),
+                new Vector2(0, height / 2 - top - i * (rowHeight + 6) - rowHeight / 2), parts[i].partName, 22, TextAlignmentOptions.Left);
+            inventory.rows[i] = row;
+            inventory.rowLabels[i] = row.GetComponentInChildren<TMP_Text>();
+        }
+        var footer = Text(canvas.transform, "Footer", "", 18, TextAlignmentOptions.Center, 0);
+        var footerRect = (RectTransform)footer.transform;
+        footerRect.anchorMin = footerRect.anchorMax = new Vector2(0.5f, 0);
+        footerRect.sizeDelta = new Vector2(280, 30);
+        footerRect.anchoredPosition = new Vector2(0, 75);
+        inventory.footer = footer;
+        inventory.resetButton = UIButton(canvas.transform, "Reset", new Vector2(160, 40), new Vector2(0, -height / 2 + 32), "Reset build", 20, TextAlignmentOptions.Center);
+        AddCanvasInteraction(canvas.gameObject);
+        return inventory;
+    }
+
+    static PhoneGuide BuildPhone(Transform root)
+    {
+        var canvas = WorldCanvas(root, "Phone", new Vector2(330, 600), 0.0004f);
+        canvas.transform.localPosition = new Vector3(0.62f, 0.26f, -0.1f);
+        canvas.transform.localRotation = Quaternion.Euler(0, 30, 0);
+        var body = Panel(canvas.transform, "Body", new Color(0.05f, 0.05f, 0.06f, 0.96f));
+        var screen = Panel(canvas.transform, "Screen", new Color(0.13f, 0.15f, 0.18f, 1f));
+        var screenRect = (RectTransform)screen.transform;
+        screenRect.offsetMin = new Vector2(14, 40);
+        screenRect.offsetMax = new Vector2(-14, -40);
+
+        var phone = canvas.gameObject.AddComponent<PhoneGuide>();
+        phone.senderLabel = Text(screen.transform, "Sender", "Boss", 30, TextAlignmentOptions.Top, 18);
+        var bubble = Panel(screen.transform, "Bubble", new Color(0.1f, 0.55f, 0.55f, 0.9f));
+        var bubbleRect = (RectTransform)bubble.transform;
+        bubbleRect.offsetMin = new Vector2(16, 110);
+        bubbleRect.offsetMax = new Vector2(-16, -80);
+        phone.message = Text(bubble.transform, "Message", "", 26, TextAlignmentOptions.TopLeft, 16);
+        phone.pageLabel = Text(screen.transform, "Page", "", 20, TextAlignmentOptions.Bottom, 72);
+        phone.nextButton = UIButton(screen.transform, "Next", new Vector2(180, 50), Vector2.zero, "Next", 26, TextAlignmentOptions.Center);
+        var nextRect = (RectTransform)phone.nextButton.transform;
+        nextRect.anchorMin = nextRect.anchorMax = new Vector2(0.5f, 0);
+        nextRect.anchoredPosition = new Vector2(0, 40);
+        AddCanvasInteraction(canvas.gameObject);
+        return phone;
+    }
+
+    static Canvas WorldCanvas(Transform parent, string name, Vector2 size, float scale)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(Canvas));
+        go.transform.SetParent(parent, false);
+        var canvas = go.GetComponent<Canvas>();
+        canvas.renderMode = RenderMode.WorldSpace;
+        var rect = (RectTransform)go.transform;
+        rect.sizeDelta = size;
+        rect.localScale = Vector3.one * scale;
+        return canvas;
+    }
+
+    static Image Panel(Transform parent, string name, Color color)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(Image));
+        go.transform.SetParent(parent, false);
+        Stretch((RectTransform)go.transform, 0);
+        var image = go.GetComponent<Image>();
+        image.sprite = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/UISprite.psd");
+        image.type = Image.Type.Sliced;
+        image.color = color;
+        return image;
+    }
+
+    static TMP_Text Text(Transform parent, string name, string text, float size, TextAlignmentOptions align, float margin)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(TextMeshProUGUI));
+        go.transform.SetParent(parent, false);
+        Stretch((RectTransform)go.transform, margin);
+        var t = go.GetComponent<TextMeshProUGUI>();
+        t.text = text;
+        t.fontSize = size;
+        t.color = Color.white;
+        t.alignment = align;
+        t.richText = true;
+        t.raycastTarget = false;
+        return t;
+    }
+
+    static Button UIButton(Transform parent, string name, Vector2 size, Vector2 position, string label, float fontSize, TextAlignmentOptions align)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button));
+        go.transform.SetParent(parent, false);
+        var rect = (RectTransform)go.transform;
+        rect.sizeDelta = size;
+        rect.anchoredPosition = position;
+        var image = go.GetComponent<Image>();
+        image.sprite = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/UISprite.psd");
+        image.type = Image.Type.Sliced;
+        image.color = ButtonColor;
+        var button = go.GetComponent<Button>();
+        var colors = button.colors;
+        colors.highlightedColor = new Color(0.4f, 1f, 1f, 1f);
+        colors.pressedColor = new Color(0.2f, 0.8f, 0.8f, 1f);
+        colors.selectedColor = Color.white;
+        button.colors = colors;
+        Text(go.transform, "Label", label, fontSize, align, 12);
+        return button;
+    }
+
+    // Lets the panel's buttons be pointed at (ray + trigger) and poked with a finger or controller.
+    static void AddCanvasInteraction(GameObject canvas)
+    {
+        QuickActionsAPI.AddRayCanvasInteraction(canvas);
+        QuickActionsAPI.AddPokeCanvasInteraction(canvas);
+    }
+
+    static void Stretch(RectTransform rect, float margin)
+    {
+        rect.anchorMin = Vector2.zero;
+        rect.anchorMax = Vector2.one;
+        rect.offsetMin = new Vector2(margin, margin);
+        rect.offsetMax = new Vector2(-margin, -margin);
+    }
+
+    // Scales and moves a world-space UI prefab so its visible panel is `width` wide, centred on `center`.
+    static void FitCanvas(GameObject panel, Vector3 center, float width)
+    {
+        var visible = panel.transform.Find("Canvas/Panel") as RectTransform;
+        if (visible == null) return;
+        panel.transform.localRotation = Quaternion.identity;
+        float current = visible.rect.width * visible.lossyScale.x;
+        float target = width * panel.transform.parent.lossyScale.x;
+        if (current > 0.0001f) panel.transform.localScale *= target / current;
+        panel.transform.position += center - visible.TransformPoint(visible.rect.center);
+    }
+
+    static TMP_Text FindText(GameObject panel, string path)
+    {
+        var t = panel.transform.Find(path);
+        var text = t != null ? t.GetComponent<TMP_Text>() : null;
+        if (text == null) Debug.LogWarning($"Info panel text not found: {path}");
+        return text;
+    }
+}

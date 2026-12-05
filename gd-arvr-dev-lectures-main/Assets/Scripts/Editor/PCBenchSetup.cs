@@ -14,7 +14,7 @@ using UnityEngine.UI;
 // on a desk in the open scene and saves it as Assets/Prefabs/PCBuilder/PCBuildBench.prefab.
 // Parts are set up like the office props: Meta "Add Grab Interaction" for hands/controllers,
 // plus a RayInteractable that drives Selectfeedback.
-public static class PCBenchSetup
+public static partial class PCBenchSetup
 {
     const string RootName = "PC Build Bench";
     const string MaterialFolder = "Assets/Materials/PCBuilder";
@@ -28,7 +28,40 @@ public static class PCBenchSetup
     // Bench layout, in real-world metres (before WorldScale), relative to the desk top.
     // +z points away from the player.
     const float MatTop = 0.005f;
-    const float BoardTop = MatTop + 0.012f;
+
+    // Switches off grab/ray/poke interactions (and their hover feedback) on everything outside the PC bench.
+    // Components are disabled, not removed, and only in the open scene, so prefabs are untouched.
+    [MenuItem("VR PC Builder/Make Only PC Parts Interactable")]
+    public static void MakeOnlyPartsInteractable()
+    {
+        if (EditorApplication.isPlayingOrWillChangePlaymode)
+        {
+            Debug.LogError("Stop Play Mode first.");
+            return;
+        }
+        var parts = Object.FindObjectsByType<PCPart>(FindObjectsInactive.Include);
+        int count = 0;
+        foreach (var behaviour in Object.FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Include))
+        {
+            if (!behaviour.enabled) continue;
+            bool interaction = behaviour is IInteractable || behaviour is Grabbable
+                || behaviour is InteractableUnityEventWrapper || behaviour is Selectfeedback || behaviour is GrabFeedback;
+            if (!interaction) continue;
+            // The bench keeps its parts and its panels' buttons.
+            bool onBench = false;
+            foreach (var bench in Object.FindObjectsByType<PCBuildController>(FindObjectsInactive.Include))
+                if (behaviour.transform.IsChildOf(bench.transform)) { onBench = true; break; }
+            if (onBench) continue;
+            Undo.RecordObject(behaviour, "Disable non-PC interactions");
+            behaviour.enabled = false;
+            PrefabUtility.RecordPrefabInstancePropertyModifications(behaviour);
+            count++;
+        }
+        var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+        EditorSceneManager.MarkSceneDirty(scene);
+        EditorSceneManager.SaveScene(scene);
+        Debug.Log($"PC_ONLY_INTERACTION_OK: disabled {count} interaction components outside the {parts.Length} PC parts in {scene.path}");
+    }
 
     [MenuItem("VR PC Builder/Add PC Bench to Open Scene")]
     public static void AddBench()
@@ -90,260 +123,7 @@ public static class PCBenchSetup
         EditorSceneManager.SaveScene(scene);
         Selection.activeGameObject = root;
         Debug.Log($"PC_BENCH_OK: built on '{desk.name}', saved {PrefabPath} and {scene.path}");
-    }
-
-    static void BuildBench(Transform root)
-    {
-        var mat = Mat("Mat", new Color(0.12f, 0.13f, 0.14f));
-        var board = Mat("Motherboard", new Color(0.11f, 0.32f, 0.2f));
-        var dark = Mat("Dark", new Color(0.08f, 0.08f, 0.09f));
-        var gold = Mat("Gold", new Color(0.85f, 0.65f, 0.25f));
-        var silver = Mat("Silver", new Color(0.75f, 0.77f, 0.8f));
-        var substrate = Mat("Substrate", new Color(0.15f, 0.4f, 0.25f));
-        var shroud = Mat("Shroud", new Color(0.22f, 0.24f, 0.27f));
-        var ssd = Mat("SSD", new Color(0.1f, 0.15f, 0.3f));
-        var white = Mat("Label", new Color(0.9f, 0.9f, 0.9f));
-        Color cpuColor = new Color(0.9f, 0.55f, 0.15f);
-        Color ramColor = new Color(0.6f, 0.4f, 0.9f);
-        Color gpuColor = new Color(0.9f, 0.3f, 0.3f);
-        Color ssdColor = new Color(0.95f, 0.85f, 0.25f);
-
-        Box(root, "Work Mat", new Vector3(0, MatTop / 2, 0), new Vector3(0.75f, MatTop, 0.4f), mat);
-
-        var mb = new GameObject("Motherboard").transform;
-        mb.SetParent(root, false);
-        Box(mb, "Board", new Vector3(0.17f, MatTop + 0.006f, 0), new Vector3(0.3f, 0.012f, 0.3f), board);
-        Box(mb, "VRM Heatsink", new Vector3(0.1f, BoardTop + 0.008f, 0.125f), new Vector3(0.09f, 0.016f, 0.02f), dark);
-        Box(mb, "IO Shroud", new Vector3(0.04f, BoardTop + 0.015f, 0.08f), new Vector3(0.03f, 0.03f, 0.1f), dark);
-        Box(mb, "Chipset", new Vector3(0.24f, BoardTop + 0.004f, -0.1f), new Vector3(0.035f, 0.008f, 0.035f), dark);
-
-        // Sockets: an indicator that lights up, plus the pose the part snaps to.
-        var cpuSlot = Box(mb, "CPU Socket", new Vector3(0.12f, BoardTop + 0.002f, 0.05f), new Vector3(0.05f, 0.004f, 0.05f), Mat("Socket CPU", cpuColor));
-        Box(mb, "CPU Socket Marker", new Vector3(0.1f, BoardTop + 0.0045f, 0.03f), new Vector3(0.006f, 0.001f, 0.006f), gold);
-        var ramSlot = Box(mb, "RAM Slot", new Vector3(0.23f, BoardTop + 0.006f, 0), new Vector3(0.012f, 0.012f, 0.14f), Mat("Socket RAM", ramColor));
-        var gpuSlot = Box(mb, "PCIe Slot", new Vector3(0.15f, BoardTop + 0.006f, -0.08f), new Vector3(0.09f, 0.012f, 0.012f), Mat("Socket GPU", gpuColor));
-        var ssdSlot = Box(mb, "M.2 Slot", new Vector3(0.12f, BoardTop + 0.001f, -0.02f), new Vector3(0.085f, 0.002f, 0.026f), Mat("Socket SSD", ssdColor));
-        Box(mb, "M.2 Connector", new Vector3(0.075f, BoardTop + 0.003f, -0.02f), new Vector3(0.006f, 0.006f, 0.024f), dark);
-
-        var parts = new List<PCPart>();
-
-        var cpu = Part(root, "CPU", new Vector3(-0.31f, MatTop + 0.004f, 0.11f), Quaternion.Euler(0, 90, 0),
-            new Vector3(0.04f, 0.006f, 0.04f), new Vector3(0, 0.001f, 0),
-            ("Substrate", Vector3.zero, new Vector3(0.04f, 0.004f, 0.04f), substrate),
-            ("Heat Spreader", new Vector3(0, 0.003f, 0), new Vector3(0.032f, 0.002f, 0.032f), silver),
-            ("Pin 1 Marker", new Vector3(-0.016f, 0.0045f, -0.016f), new Vector3(0.005f, 0.001f, 0.005f), gold));
-        parts.Add(Install(cpu, Pose(root, "CPU Install Pose", new Vector3(0.12f, BoardTop + 0.006f, 0.05f)), cpuSlot, cpuColor, 0.04f, 25f,
-            "6 cores / 12 threads\n3.8 GHz base, 4.6 GHz boost\n65 W",
-            "Runs every program's instructions. It is the brain of the PC.",
-            "Sits in the CPU socket on the motherboard. Line up the gold corner with the socket's gold marker."));
-
-        var ram = Part(root, "RAM", new Vector3(-0.2f, MatTop + 0.005f, 0.08f), Quaternion.Euler(0, 0, 90),
-            new Vector3(0.008f, 0.035f, 0.13f), Vector3.zero,
-            ("PCB", Vector3.zero, new Vector3(0.006f, 0.035f, 0.13f), substrate),
-            ("Chips", new Vector3(0.004f, 0.002f, 0), new Vector3(0.002f, 0.014f, 0.11f), dark),
-            ("Contacts", new Vector3(0, -0.0155f, 0), new Vector3(0.0065f, 0.004f, 0.12f), gold));
-        parts.Add(Install(ram, Pose(root, "RAM Install Pose", new Vector3(0.23f, BoardTop + 0.0245f, 0)), ramSlot, ramColor, 0.06f, 30f,
-            "16 GB DDR4\n3200 MT/s\n288-pin DIMM",
-            "Short-term memory that holds the programs and data in use right now.",
-            "Pushes straight down into a DIMM slot on the motherboard, contacts first."));
-
-        var gpu = Part(root, "GPU", new Vector3(-0.19f, MatTop + 0.018f, -0.09f), Quaternion.Euler(90, 0, 0),
-            new Vector3(0.22f, 0.1f, 0.035f), Vector3.zero,
-            ("Shroud", Vector3.zero, new Vector3(0.22f, 0.1f, 0.035f), shroud),
-            ("Fan 1", new Vector3(-0.05f, 0, -0.018f), new Vector3(0.07f, 0.002f, 0.07f), dark),
-            ("Fan 2", new Vector3(0.05f, 0, -0.018f), new Vector3(0.07f, 0.002f, 0.07f), dark),
-            ("Bracket", new Vector3(-0.111f, 0.005f, 0), new Vector3(0.002f, 0.12f, 0.02f), silver),
-            ("PCIe Contacts", new Vector3(0.05f, -0.054f, 0), new Vector3(0.08f, 0.008f, 0.003f), gold));
-        parts.Add(Install(gpu, Pose(root, "GPU Install Pose", new Vector3(0.1f, BoardTop + 0.058f, -0.08f)), gpuSlot, gpuColor, 0.06f, 30f,
-            "8 GB GDDR6\nPCIe 4.0 x16\nDual fan",
-            "Draws the 3D graphics and sends the picture to the monitor.",
-            "Plugs into the long PCIe x16 slot on the motherboard. Also needs power from the PSU."));
-
-        var drive = Part(root, "SSD", new Vector3(-0.31f, MatTop + 0.003f, 0.03f), Quaternion.identity,
-            new Vector3(0.08f, 0.004f, 0.022f), new Vector3(0, 0.0005f, 0),
-            ("PCB", Vector3.zero, new Vector3(0.08f, 0.003f, 0.022f), ssd),
-            ("Controller", new Vector3(-0.02f, 0.002f, 0), new Vector3(0.012f, 0.0015f, 0.012f), dark),
-            ("Label", new Vector3(0.015f, 0.002f, 0), new Vector3(0.035f, 0.0005f, 0.018f), white));
-        parts.Add(Install(drive, Pose(root, "SSD Install Pose", new Vector3(0.12f, BoardTop + 0.0035f, -0.02f)), ssdSlot, ssdColor, 0.04f, 25f,
-            "1 TB NVMe\nM.2 2280\n3500 MB/s read",
-            "Stores the operating system, programs and files, even when the PC is off.",
-            "Slides into the M.2 slot on the motherboard and lies flat against the board."));
-
-        // Panels in the project's UI style: the team's component panel and a matching status panel.
-        root.gameObject.AddComponent<PlayerStartFacing>();
-        var controller = root.gameObject.AddComponent<PCBuildController>();
-        controller.parts = parts.ToArray();
-        var panelPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(ComponentPanelPath);
-        if (panelPrefab != null)
-        {
-            var panel = (GameObject)PrefabUtility.InstantiatePrefab(panelPrefab, root);
-            panel.name = "Component Panel";
-            FitCanvas(panel, root.TransformPoint(new Vector3(0.17f, 0.3f, 0.17f)), 0.5f);
-            controller.componentName = FindText(panel, "Canvas/Panel/NamePanel/Text (TMP)");
-            controller.componentSpecs = FindText(panel, "Canvas/Panel/SpecsPanel/Specs");
-            controller.componentFunctions = FindText(panel, "Canvas/Panel/FunctionsPanel/Scroll View/Viewport/Content/Uses");
-            controller.componentConnections = FindText(panel, "Canvas/Panel/ConnectionsPanel/Scroll View/Viewport/Content/Connections");
-        }
-        else Debug.LogWarning("ComponentUI_Sample prefab not found; the bench has no component panel.");
-        controller.status = StatusPanel(root, new Vector3(-0.55f, 0.25f, -0.02f), -30f);
-    }
-
-    static GameObject Part(Transform root, string name, Vector3 position, Quaternion rotation, Vector3 colliderSize,
-        Vector3 colliderCenter, params (string name, Vector3 position, Vector3 size, Material material)[] boxes)
-    {
-        var part = new GameObject(name);
-        part.transform.SetParent(root, false);
-        part.transform.localPosition = position;
-        part.transform.localRotation = rotation;
-        foreach (var b in boxes)
-        {
-            var box = Box(part.transform, b.name, b.position, b.size, b.material);
-            if (b.name.StartsWith("Fan"))
-            {
-                // Fans are discs facing the card's front.
-                Object.DestroyImmediate(box);
-                box = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                Object.DestroyImmediate(box.GetComponent<Collider>());
-                box.name = b.name;
-                box.transform.SetParent(part.transform, false);
-                box.transform.localPosition = b.position;
-                box.transform.localRotation = Quaternion.Euler(90, 0, 0);
-                box.transform.localScale = b.size;
-                box.GetComponent<Renderer>().sharedMaterial = b.material;
-            }
-        }
-        var collider = part.AddComponent<BoxCollider>();
-        collider.size = colliderSize;
-        collider.center = colliderCenter;
-
-        // Same setup as the office props: Meta's grab quick action, then ray hover/select -> Selectfeedback.
-        QuickActionsAPI.AddGrabInteraction(part);
-        var surface = part.AddComponent<ColliderSurface>();
-        surface.InjectCollider(collider);
-        var ray = part.AddComponent<RayInteractable>();
-        ray.InjectSurface(surface);
-        var events = part.AddComponent<InteractableUnityEventWrapper>();
-        events.InjectInteractableView(ray);
-        InitializeEvents(events);
-        var feedback = part.AddComponent<Selectfeedback>();
-        UnityEventTools.AddPersistentListener(events.WhenHover, feedback.Hover);
-        UnityEventTools.AddPersistentListener(events.WhenUnhover, feedback.Normal);
-        UnityEventTools.AddPersistentListener(events.WhenSelect, feedback.Selected);
-        UnityEventTools.AddPersistentListener(events.WhenUnselect, feedback.Hover);
-        return part;
-    }
-
-    // A freshly added component's serialized UnityEvents are null until Unity serializes it.
-    static void InitializeEvents(Object component)
-    {
-        var fields = component.GetType().GetFields(System.Reflection.BindingFlags.Instance
-            | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
-        foreach (var field in fields)
-            if (field.FieldType == typeof(UnityEngine.Events.UnityEvent) && field.GetValue(component) == null)
-                field.SetValue(component, new UnityEngine.Events.UnityEvent());
-    }
-
-    static PCPart Install(GameObject part, Transform pose, GameObject indicator, Color color, float distance, float angle,
-        string specs, string functions, string connections)
-    {
-        var p = part.AddComponent<PCPart>();
-        p.partName = part.name;
-        p.specs = specs;
-        p.functions = functions;
-        p.connections = connections;
-        p.socket = pose;
-        p.socketIndicator = indicator.GetComponent<Renderer>();
-        p.socketColor = color;
-        p.snapDistance = distance;
-        p.snapAngle = angle;
-        return p;
-    }
-
-    static Transform Pose(Transform root, string name, Vector3 position)
-    {
-        var pose = new GameObject(name).transform;
-        pose.SetParent(root, false);
-        pose.localPosition = position;
-        pose.localRotation = Quaternion.identity;
-        return pose;
-    }
-
-    static GameObject Box(Transform parent, string name, Vector3 position, Vector3 size, Material material)
-    {
-        var box = GameObject.CreatePrimitive(PrimitiveType.Cube);
-        Object.DestroyImmediate(box.GetComponent<Collider>());
-        box.name = name;
-        box.transform.SetParent(parent, false);
-        box.transform.localPosition = position;
-        box.transform.localScale = size;
-        box.GetComponent<Renderer>().sharedMaterial = material;
-        return box;
-    }
-
-    static TMP_Text StatusPanel(Transform root, Vector3 localCenter, float yaw)
-    {
-        var go = new GameObject("Build Status Panel", typeof(RectTransform), typeof(Canvas));
-        go.transform.SetParent(root, false);
-        go.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
-        var rect = (RectTransform)go.transform;
-        rect.sizeDelta = new Vector2(300, 260);
-        rect.localScale = Vector3.one * 0.0012f;
-        rect.localPosition = localCenter;
-        // Turned toward the player, who stands in front of the mat.
-        rect.localRotation = Quaternion.Euler(0, yaw, 0);
-
-        // Same look as ComponentUI_Sample's panels: translucent black with white TMP text.
-        var background = new GameObject("Panel", typeof(RectTransform), typeof(Image));
-        background.transform.SetParent(go.transform, false);
-        Stretch((RectTransform)background.transform, 0);
-        var image = background.GetComponent<Image>();
-        image.sprite = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/UISprite.psd");
-        image.type = Image.Type.Sliced;
-        image.color = new Color(0, 0, 0, 0.392f);
-
-        var label = new GameObject("Status", typeof(RectTransform), typeof(TextMeshProUGUI));
-        label.transform.SetParent(go.transform, false);
-        Stretch((RectTransform)label.transform, 16);
-        var text = label.GetComponent<TextMeshProUGUI>();
-        text.fontSize = 22;
-        text.color = Color.white;
-        text.alignment = TextAlignmentOptions.TopLeft;
-        text.richText = true;
-        text.text = "BUILD THE PC";
-        return text;
-    }
-
-    static void Stretch(RectTransform rect, float margin)
-    {
-        rect.anchorMin = Vector2.zero;
-        rect.anchorMax = Vector2.one;
-        rect.offsetMin = new Vector2(margin, margin);
-        rect.offsetMax = new Vector2(-margin, -margin);
-    }
-
-    // Scales and moves a world-space UI prefab so its visible panel is `width` metres wide, centred on `center`.
-    static void FitCanvas(GameObject panel, Vector3 center, float width)
-    {
-        var visible = panel.transform.Find("Canvas/Panel") as RectTransform;
-        if (visible == null)
-        {
-            var canvas = panel.GetComponentInChildren<Canvas>(true);
-            if (canvas == null) return;
-            visible = (RectTransform)canvas.transform;
-        }
-        panel.transform.localRotation = Quaternion.identity;
-        float current = visible.rect.width * visible.lossyScale.x;
-        if (current > 0.0001f) panel.transform.localScale *= width / current;
-        Vector3 visibleCenter = visible.TransformPoint(visible.rect.center);
-        panel.transform.position += center - visibleCenter;
-    }
-
-    static TMP_Text FindText(GameObject panel, string path)
-    {
-        var t = panel.transform.Find(path);
-        var text = t != null ? t.GetComponent<TMP_Text>() : null;
-        if (text == null) Debug.LogWarning($"Component panel text not found: {path}");
-        return text;
+        MakeOnlyPartsInteractable();
     }
 
     // The selected object if it has renderers, otherwise the "Table..." object nearest the player.
