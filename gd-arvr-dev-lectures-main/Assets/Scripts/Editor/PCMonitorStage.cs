@@ -210,7 +210,22 @@ public static partial class PCBenchSetup
         power.switchButton = HitButton(psu.transform, "PSU Switch Button", new Vector3(0.045f, -0.024f, -0.075f), Quaternion.LookRotation(Vector3.forward, Vector3.up), 0.024f);
         Vector3 buttonAt = power.powerButton.parent.InverseTransformPoint(power.powerButton.position);
         power.powerButtonUI = HitButton(power.powerButton.parent, "Power Button Hit", buttonAt + Vector3.up * 0.003f, Quaternion.LookRotation(Vector3.down, Vector3.forward), 0.03f);
+        controller.inventory = CaseTableInventory(root, controller, parts, stage2.inventory);
         BuildStage4(root, shelfTop, backEdge - 0.01f, pc, monitor.transform, controller, power);
+    }
+
+    // A later stage's checklist in the Stage 2 list's place (only the current stage's one shows), its
+    // bottom edge level with that one's.
+    static InventoryPanel CaseTableInventory(Transform root, PCBuildController controller, List<PCPart> parts, InventoryPanel stage2List)
+    {
+        var inventory = BuildInventory(root, controller, parts);
+        var spot = stage2List.transform;
+        float BottomOffset(Transform t) => ((RectTransform)t).sizeDelta.y / 2 * t.localScale.y;
+        inventory.transform.localRotation = spot.localRotation;
+        inventory.transform.localPosition = spot.localPosition + Vector3.up * (BottomOffset(inventory.transform) - BottomOffset(spot));
+        inventory.sharesSpot = true;
+        inventory.gameObject.SetActive(false);
+        return inventory;
     }
 
     // A plug socket under `parent` (a part that carries it along).

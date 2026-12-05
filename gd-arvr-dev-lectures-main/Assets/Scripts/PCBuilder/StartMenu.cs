@@ -10,9 +10,11 @@ public class StartMenu : MonoBehaviour
     public GameSession session;
     public GameObject content;
     public TMP_Text message;
-    public Button storyButton, challenge1Button, challenge2Button, leisureButton, settingsButton, exitButton;
+    public Button storyButton, leisureButton, settingsButton, exitButton;
+    [Tooltip("Challenge buttons, Stage 1 first.")]
+    public Button[] challengeButtons;
     public SettingsPanel settings;
-    public TMP_Text challenge1Label, challenge2Label;
+    public TMP_Text[] challengeLabels;
     [Tooltip("Metres in front of the player's eyes, before the room scale.")]
     public float distance = 0.5f;
     [Tooltip("Metres below eye height, before the room scale.")]
@@ -25,8 +27,11 @@ public class StartMenu : MonoBehaviour
     private void Awake()
     {
         storyButton.onClick.AddListener(session.StartStory);
-        challenge1Button.onClick.AddListener(() => session.StartChallenge(1));
-        challenge2Button.onClick.AddListener(() => session.StartChallenge(2));
+        for (int i = 0; i < challengeButtons.Length; i++)
+        {
+            int stage = i + 1;
+            challengeButtons[i].onClick.AddListener(() => session.StartChallenge(stage));
+        }
         leisureButton.onClick.AddListener(session.StartLeisure);
         settingsButton.onClick.AddListener(settings.Open);
         exitButton.onClick.AddListener(GameSession.Quit);
@@ -42,8 +47,7 @@ public class StartMenu : MonoBehaviour
     public void Show(string text)
     {
         message.text = text;
-        challenge1Label.text = ChallengeLabel(1);
-        challenge2Label.text = ChallengeLabel(2);
+        for (int i = 0; i < challengeLabels.Length; i++) challengeLabels[i].text = ChallengeLabel(i + 1);
         if (settings != null && settings.IsOpen) settings.Close();
         PlaceInFront(transform, distance, drop);
         content.SetActive(true);
@@ -54,7 +58,7 @@ public class StartMenu : MonoBehaviour
     static string ChallengeLabel(int stage)
     {
         float best = GameSession.BestTime(stage);
-        return $"Challenge: Stage {stage}" + (best > 0f ? $"  <size=70%>best {GameSession.FormatTime(best)}</size>" : "");
+        return $"Stage {stage}" + (best > 0f ? $"  <size=70%>{GameSession.FormatTime(best)}</size>" : "");
     }
 
     // Puts a panel `distance` in front of the player's eyes and `drop` below them (metres before the

@@ -43,6 +43,25 @@ public class PCBuildController : MonoBehaviour
     public UnityEvent onBuildComplete;
     public bool IsComplete { get; private set; }
 
+    // Checklist steps after the parts: Stage 3 the switch and the power button, Stage 4 Setup.
+    public string[] StepNames => power != null ? new[] { "PSU switch on", "Power button" }
+        : os != null ? new[] { "Boot from USB", $"Install {os.osName}" } : new string[0];
+
+    public bool StepDone(int i) => power != null ? (i == 0 ? power.SwitchOn || power.IsOn : power.IsOn)
+        : os != null && (i == 0 ? os.SetupStarted : os.Installed);
+
+    // The stage being worked on: the first one not complete, or the last once all are.
+    public PCBuildController CurrentStage
+    {
+        get
+        {
+            var stage = this;
+            while (stage.previousStage != null) stage = stage.previousStage;
+            while (stage.IsComplete && stage.nextStage != null) stage = stage.nextStage;
+            return stage;
+        }
+    }
+
     private AudioClip selectClip, fitClip, wrongClip, installClip, removeClip, messageClip, completeClip;
 
     // Loose parts fall through the room's coarse furniture bounds and land on the real desk top.
@@ -117,6 +136,7 @@ public class PCBuildController : MonoBehaviour
     {
         UpdateRevealed();
         RefreshProgress();
+        UpdateInventories();
     }
 
     private void OnRevealChanged(PCPart part) => UpdateRevealed();
@@ -265,6 +285,16 @@ public class PCBuildController : MonoBehaviour
             onBuildComplete?.Invoke();
         }
         if (complete != wasComplete && nextStage != null) nextStage.RefreshProgress();
+        if (complete != wasComplete) UpdateInventories();
+    }
+
+    // Stages whose lists share one spot (the case table) show only the current one's.
+    private void UpdateInventories()
+    {
+        var stage = this;
+        while (stage.previousStage != null) stage = stage.previousStage;
+        for (; stage != null; stage = stage.nextStage)
+            if (stage.inventory != null) stage.inventory.UpdateVisibility();
     }
 
     // The phone shows the first stage that is not done, or the last one once all are.

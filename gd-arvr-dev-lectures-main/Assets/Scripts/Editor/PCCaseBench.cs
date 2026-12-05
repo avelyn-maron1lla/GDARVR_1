@@ -242,6 +242,7 @@ public static partial class PCBenchSetup
         controller.inventory = BuildInventory(root, controller, listed);
         controller.inventory.transform.localPosition = new Vector3(-0.66f, 0.36f, -0.02f);
         controller.inventory.transform.localRotation = Quaternion.Euler(0, -30, 0);
+        controller.inventory.sharesSpot = true;   // Stages 3 and 4 put theirs in the same place
         controller.phone = stage1.phone;   // one phone for both stages
         BuildStage3(root, backEdge, shelfTop, pc.transform, stage1, controller);
     }

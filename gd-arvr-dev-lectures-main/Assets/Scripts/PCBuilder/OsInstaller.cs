@@ -49,6 +49,8 @@ public class OsInstaller : MonoBehaviour
     enum Page { Off, Post, NoOs, Logo, Setup, Disk, Installing, Restarting, Desktop }
 
     public bool Installed { get; private set; }
+    // Setup is running from the stick (or has finished).
+    public bool SetupStarted => Installed || page == Page.Setup || page == Page.Disk || page == Page.Installing || page == Page.Restarting;
 
     private Page page;
     private float pageStart;

@@ -59,6 +59,7 @@ public static partial class PCBenchSetup
         os.usb = usb;
         os.osName = OsName;
         power.bootScreen = BuildOsScreen(monitor, os);
+        controller.inventory = CaseTableInventory(root, controller, new List<PCPart> { usb }, stage3.inventory);
     }
 
     // The monitor's picture while the PC is on: one page per OsInstaller step.

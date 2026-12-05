@@ -531,8 +531,11 @@ public static partial class PCBenchSetup
 
     static InventoryPanel BuildInventory(Transform root, PCBuildController controller, List<PCPart> parts)
     {
+        // Rows: the parts, then the stage's steps that are not parts (power on, OS install).
+        var steps = controller.StepNames;
+        int rowCount = parts.Count + steps.Length;
         float rowHeight = 44, top = 70;
-        float height = top + parts.Count * (rowHeight + 6) + 100;
+        float height = top + rowCount * (rowHeight + 6) + 100;
         var canvas = WorldCanvas(root, "Inventory", new Vector2(300, height), 0.0011f);
         canvas.transform.localPosition = new Vector3(-0.58f, 0.34f, -0.06f);
         canvas.transform.localRotation = Quaternion.Euler(0, -30, 0);
@@ -545,12 +548,14 @@ public static partial class PCBenchSetup
         inventory.controller = controller;
         inventory.timer = timer;
         inventory.parts = parts.ToArray();
-        inventory.rows = new Button[parts.Count];
-        inventory.rowLabels = new TMP_Text[parts.Count];
-        for (int i = 0; i < parts.Count; i++)
+        inventory.rows = new Button[rowCount];
+        inventory.rowLabels = new TMP_Text[rowCount];
+        for (int i = 0; i < rowCount; i++)
         {
-            var row = UIButton(canvas.transform, $"Row {parts[i].partName}", new Vector2(260, rowHeight),
-                new Vector2(0, height / 2 - top - i * (rowHeight + 6) - rowHeight / 2), parts[i].partName, 22, TextAlignmentOptions.Left);
+            string label = i < parts.Count ? parts[i].partName : steps[i - parts.Count];
+            var row = UIButton(canvas.transform, $"Row {label}", new Vector2(260, rowHeight),
+                new Vector2(0, height / 2 - top - i * (rowHeight + 6) - rowHeight / 2), label, 22, TextAlignmentOptions.Left);
+            if (i >= parts.Count) row.transition = Selectable.Transition.None;   // a step: nothing to show
             inventory.rows[i] = row;
             inventory.rowLabels[i] = row.GetComponentInChildren<TMP_Text>();
         }
@@ -760,12 +765,22 @@ public static partial class PCBenchSetup
         menu.message = Text(canvas.transform, "Message", "", 20, TextAlignmentOptions.Center, 0);
         AnchorTop(menu.message.transform, 108, 70, 24);
         menu.storyButton = MenuButton(canvas.transform, "Story", "Story", 196);
-        menu.challenge1Button = MenuButton(canvas.transform, "Challenge 1", "Challenge: Stage 1", 262);
-        menu.challenge2Button = MenuButton(canvas.transform, "Challenge 2", "Challenge: Stage 2", 328);
-        menu.leisureButton = MenuButton(canvas.transform, "Leisure", "Leisure", 394);
-        menu.settingsButton = MenuButton(canvas.transform, "Settings", "Settings", 460);
-        menu.challenge1Label = menu.challenge1Button.GetComponentInChildren<TMP_Text>();
-        menu.challenge2Label = menu.challenge2Button.GetComponentInChildren<TMP_Text>();
+        // Challenge: one button per stage, two to a row.
+        AnchorTop(Text(canvas.transform, "Challenge Label", "Challenge", 22, TextAlignmentOptions.Center, 0).transform, 258, 28, 30);
+        menu.challengeButtons = new Button[stages.Length];
+        menu.challengeLabels = new TMP_Text[stages.Length];
+        for (int i = 0; i < stages.Length; i++)
+        {
+            var button = UIButton(canvas.transform, $"Challenge {i + 1}", new Vector2(184, 52), Vector2.zero, $"Stage {i + 1}", 24, TextAlignmentOptions.Center);
+            var rect = (RectTransform)button.transform;
+            rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 1);
+            rect.anchoredPosition = new Vector2(i % 2 == 0 ? -95 : 95, -(290 + 26 + (i / 2) * 60));
+            menu.challengeButtons[i] = button;
+            menu.challengeLabels[i] = button.GetComponentInChildren<TMP_Text>();
+        }
+        float below = 290 + ((stages.Length + 1) / 2) * 60 + 6;
+        menu.leisureButton = MenuButton(canvas.transform, "Leisure", "Leisure", below);
+        menu.settingsButton = MenuButton(canvas.transform, "Settings", "Settings", below + 66);
         menu.exitButton = UIButton(canvas.transform, "Exit", new Vector2(160, 44), Vector2.zero, "Exit", 22, TextAlignmentOptions.Center);
         AnchorBottom(menu.exitButton.transform, 0, 40);
         AddCanvasInteraction(canvas.gameObject);

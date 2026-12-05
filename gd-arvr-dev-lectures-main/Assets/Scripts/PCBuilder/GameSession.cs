@@ -36,7 +36,7 @@ public class GameSession : MonoBehaviour
 
     public static event Action Changed;
 
-    [Tooltip("Stage 1 (motherboard), then Stage 2 (case).")]
+    [Tooltip("Stage 1 (motherboard), Stage 2 (case), Stage 3 (cables and power), Stage 4 (OS).")]
     public PCBuildController[] stages;
     public StartMenu menu;
 
@@ -104,8 +104,10 @@ public class GameSession : MonoBehaviour
         ChallengeStage = challengeStage;
         if (menu != null) menu.Hide();
         stages[0].ResetBuild();
-        // Stage 2 on its own starts with the motherboard already built.
-        if (mode == GameMode.Challenge && challengeStage == 2) stages[0].CompleteInstantly();
+        // A later stage on its own starts with the stages before it done (Stage 3: the case built;
+        // Stage 4: the PC on).
+        if (mode == GameMode.Challenge)
+            for (int i = 0; i < challengeStage - 1 && i < stages.Length; i++) stages[i].CompleteInstantly();
         TimerRunning = mode == GameMode.Challenge;
         startTime = Time.time;
         elapsed = 0f;
