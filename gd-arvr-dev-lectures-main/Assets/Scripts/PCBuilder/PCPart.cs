@@ -5,9 +5,11 @@ using UnityEngine;
 
 // A PC component on the bench. It is picked up like any grabbable (hand or controller grip),
 // highlights teal when pointed at or held, green when lined up with one of its slots and red
-// near a slot meant for another part. Letting go while lined up installs it.
+// near a slot meant for another part, when a part it needs is missing, or when held the wrong
+// way. Letting go while lined up (and with nothing wrong) installs it.
 // Loose parts are real rigidbodies: they fall, tumble and can be thrown. Installed parts are
-// held kinematic in their socket. A part that falls off the desk goes back to its mat spot.
+// held kinematic in their socket, and follow it if it moves. A part that falls off the desk goes
+// back to its mat spot. Tools (the screwdriver) are picked up and used, never installed.
 // Run after the SDK's grab updates so snapping wins on the release frame.
 [DefaultExecutionOrder(1000)]
 public class PCPart : MonoBehaviour
@@ -32,12 +34,31 @@ public class PCPart : MonoBehaviour
     public Renderer[] socketIndicators;
     public float snapDistance = 0.06f;
     public float snapAngle = 30f;
+    [Tooltip("Parts that must be installed before this one fits.")]
+    public PCPart[] requires;
+    [Tooltip("Screws that hold the part once installed. When they are all tight it cannot be picked up.")]
+    public PCScrew[] screws;
+    [Tooltip("Shown instead of the part once it is installed (the paste on the CPU); the part itself hides.")]
+    public GameObject installedVisual;
+    [Tooltip("A tool: picked up and used, never installed.")]
+    public bool isTool;
+    [Tooltip("Cannot be picked up (the motherboard, until the Stage 1 parts are on it).")]
+    public bool locked;
 
     [Header("Physics")]
     [Tooltip("Extra gravity so falls look right in a scaled-up room (the bench's scale - 1 when zero).")]
     public float extraGravity = 0f;
     [Tooltip("Seconds a part may lie off the desk before it returns to the mat.")]
     public float returnDelay = 1.5f;
+    [Tooltip("Benches the part may lie on; empty means its own bench.")]
+    public Transform[] restAreas;
+
+    // Set at run time: true when holding the part at this world point is the wrong way to hold it.
+    [NonSerialized] public Func<Vector3, bool> badGrip;
+    [NonSerialized] public string badGripMessage;
+    // Set every frame by a tool on this part: a red warning, or a green confirm.
+    [NonSerialized] public string toolProblem;
+    [NonSerialized] public bool toolGood;
 
     public Transform InstalledSocket { get; private set; }
     public bool IsInstalled => InstalledSocket != null;
@@ -47,8 +68,21 @@ public class PCPart : MonoBehaviour
     public bool IsAligned => AlignedSocket != null;
     // The part whose slot this one is being held against, if it is the wrong slot.
     public PCPart WrongSlotOwner { get; private set; }
+    // Why the held part shows red other than a wrong slot (bad grip, missing part, tool warning).
+    public string Problem { get; private set; }
+    public bool HasScrews => screws != null && screws.Length > 0;
+    public bool IsSecured => IsInstalled && HasScrews && Array.TrueForAll(screws, s => s != null && s.IsDriven);
+    public int DrivenScrews
+    {
+        get
+        {
+            int n = 0;
+            if (screws != null) foreach (var s in screws) if (s != null && s.IsDriven) n++;
+            return n;
+        }
+    }
 
-    public event Action<PCPart> PickedUp, Selected, Installed, Removed, AlignmentChanged, WrongSlotChanged, Returned;
+    public event Action<PCPart> PickedUp, Selected, Installed, Removed, AlignmentChanged, WrongSlotChanged, ProblemChanged, Returned;
 
     public static readonly Color Teal = new Color(0.1f, 0.8f, 0.8f);
     public static readonly Color Green = new Color(0.25f, 0.95f, 0.4f);
@@ -64,6 +98,7 @@ public class PCPart : MonoBehaviour
     private int stillSteps;
     private RayInteractable ray;
     private readonly List<IInteractableView> views = new List<IInteractableView>();
+    private readonly List<MonoBehaviour> grabInteractables = new List<MonoBehaviour>();
     private Material[] materials;
     private Color[] baseColors;
     private Vector3 startPosition;
@@ -72,6 +107,8 @@ public class PCPart : MonoBehaviour
     private Color? shownTint;
     private bool slotsLit;
     private float flashUntil;
+    private bool? grabOff;
+    private bool hidden;
 
     private void Awake()
     {
@@ -89,7 +126,7 @@ public class PCPart : MonoBehaviour
             stillSteps--;
             StopBody();
         }
-        if (IsInstalled && !IsHeld && !body.isKinematic) Hold(InstalledSocket);
+        if (IsInstalled && !IsHeld) Hold(InstalledSocket);
         else if (!body.isKinematic && extraGravity > 0f)
             body.AddForce(Physics.gravity * extraGravity, ForceMode.Acceleration);
     }
@@ -101,25 +138,22 @@ public class PCPart : MonoBehaviour
         grabbable = GetComponent<Grabbable>();
         ray = GetComponent<RayInteractable>();
         views.Clear();
+        grabInteractables.Clear();
         foreach (var behaviour in GetComponentsInChildren<MonoBehaviour>(true))
+        {
             if (behaviour is IInteractableView view) views.Add(view);
-        if (grabbable == null || sockets == null || sockets.Length == 0)
+            if (behaviour is IInteractable && !(behaviour is RayInteractable)) grabInteractables.Add(behaviour);
+        }
+        if (sockets == null) sockets = new Transform[0];
+        if (grabbable == null || (sockets.Length == 0 && !isTool))
         {
             Debug.LogError($"{name}: PCPart needs a Grabbable and at least one socket.", this);
             enabled = false;
             return;
         }
-        if (materials == null)
-        {
-            // Instance this part's materials so the shared assets are never modified.
-            var list = new List<Material>();
-            foreach (var r in GetComponentsInChildren<Renderer>())
-                list.AddRange(r.materials);
-            materials = list.ToArray();
-            baseColors = new Color[materials.Length];
-            for (int i = 0; i < materials.Length; i++) baseColors[i] = GetColor(materials[i]);
-        }
+        if (materials == null) CollectMaterials();
         shownTint = null;
+        grabOff = null;
     }
 
     private void OnDisable()
@@ -127,6 +161,26 @@ public class PCPart : MonoBehaviour
         All.Remove(this);
         SetTint(null);
         LightSlots(false);
+    }
+
+    // Instances this part's materials (renderers under it, including parts carried on it) so the
+    // shared assets are never modified.
+    private void CollectMaterials()
+    {
+        var list = new List<Material>();
+        foreach (var r in GetComponentsInChildren<Renderer>(true))
+            list.AddRange(r.materials);
+        materials = list.ToArray();
+        baseColors = new Color[materials.Length];
+        for (int i = 0; i < materials.Length; i++) baseColors[i] = GetColor(materials[i]);
+    }
+
+    // Call after renderers were added under the part or taken away, so its tint covers them.
+    public void RefreshMaterials()
+    {
+        SetTint(null);
+        CollectMaterials();
+        shownTint = null;
     }
 
     public static bool Fits(Vector3 position, Quaternion rotation, Vector3 target, Quaternion orientation,
@@ -140,6 +194,18 @@ public class PCPart : MonoBehaviour
         return false;
     }
 
+    // The first part this one needs that is not installed yet.
+    public PCPart MissingRequirement
+    {
+        get
+        {
+            if (requires != null)
+                foreach (var part in requires)
+                    if (part != null && !part.IsInstalled) return part;
+            return null;
+        }
+    }
+
     private void LateUpdate()
     {
         IsHeld = grabbable.GrabPoints.Count > 0;
@@ -147,6 +213,7 @@ public class PCPart : MonoBehaviour
         IsHovered = false;
         foreach (var view in views)
             if (view.State == InteractableState.Hover || view.State == InteractableState.Select) { IsHovered = true; break; }
+        string lastProblem = Problem;
 
         if (IsHeld && !wasHeld)
         {
@@ -161,12 +228,15 @@ public class PCPart : MonoBehaviour
 
         // Closest free slot this part lines up with. snapDistance is in the bench's own units.
         Transform aligned = null;
+        bool nearOwnSlot = false;
+        var missing = MissingRequirement;
         float best = float.MaxValue;
         foreach (var socket in sockets)
         {
             if (socket != InstalledSocket && IsOccupied(socket)) continue;
             float d = Vector3.Distance(transform.position, socket.position);
-            if (d < best && Fits(transform.position, transform.rotation, socket.position, socket.rotation,
+            if (d < snapDistance * 1.2f * socket.lossyScale.x) nearOwnSlot = true;
+            if (missing == null && d < best && Fits(transform.position, transform.rotation, socket.position, socket.rotation,
                     snapDistance * socket.lossyScale.x, snapAngle))
             {
                 best = d;
@@ -180,7 +250,7 @@ public class PCPart : MonoBehaviour
         }
 
         PCPart wrong = null;
-        if (IsHeld && aligned == null)
+        if (IsHeld && aligned == null && !nearOwnSlot)
             foreach (var other in All)
             {
                 if (other == this) continue;
@@ -194,23 +264,51 @@ public class PCPart : MonoBehaviour
             WrongSlotChanged?.Invoke(this);
         }
 
+        string problem = null;
+        if (IsHeld)
+        {
+            if (badGrip != null)
+                foreach (var point in grabbable.GrabPoints)
+                    if (badGrip(point.position)) { problem = badGripMessage; break; }
+            if (problem == null && missing != null && nearOwnSlot) problem = $"The {missing.partName} has to go in first.";
+            if (problem == null) problem = toolProblem;
+        }
+        if (problem != Problem)
+        {
+            Problem = problem;
+            ProblemChanged?.Invoke(this);
+        }
+
         if (wasHeld && !IsHeld)
         {
-            if (aligned != null) Install(aligned);
+            // A bad grip on the last held frame blocks the install.
+            if (aligned != null && lastProblem == null) Install(aligned);
             else if (body != null) body.isKinematic = false;
         }
-        // The SDK can release its kinematic lock after this runs; keep installed parts in place.
-        if (IsInstalled && !IsHeld && body != null && !body.isKinematic) Hold(InstalledSocket);
+        // The SDK can release its kinematic lock after this runs; keep installed parts in place,
+        // also when the socket moves (the cooler on a carried motherboard).
+        if (IsInstalled && !IsHeld) Hold(InstalledSocket);
         CheckOffDesk();
+        ApplyLock();
 
         Color? tint = null;
-        if (IsHeld) tint = IsAligned ? Green : WrongSlotOwner != null ? Red : Teal;
+        if (IsHeld) tint = Problem != null || WrongSlotOwner != null ? Red : IsAligned || toolGood ? Green : Teal;
         else if (IsHovered || raySelected || Time.time < flashUntil) tint = Teal;
         SetTint(tint);
         LightSlots(IsHeld || IsHovered || raySelected || Time.time < flashUntil);
 
         wasHeld = IsHeld;
         wasRaySelected = raySelected;
+    }
+
+    // Locked parts and parts screwed down cannot be grabbed; pointing at them still works.
+    private void ApplyLock()
+    {
+        bool off = locked || IsSecured;
+        if (grabOff == off) return;
+        grabOff = off;
+        foreach (var behaviour in grabInteractables) behaviour.enabled = !off;
+        if (body != null && !IsInstalled) body.isKinematic = off;
     }
 
     // Snaps the part into a socket (the first free one if none is given).
@@ -223,6 +321,7 @@ public class PCPart : MonoBehaviour
         InstalledSocket = socket;
         AlignedSocket = null;
         Hold(socket);
+        if (installedVisual != null) SetHidden(true);
         Installed?.Invoke(this);
     }
 
@@ -232,18 +331,31 @@ public class PCPart : MonoBehaviour
         bool was = IsInstalled;
         InstalledSocket = null;
         offDeskTime = 0f;
+        if (screws != null) foreach (var s in screws) if (s != null) s.ResetScrew();
+        if (installedVisual != null) SetHidden(false);
         transform.SetPositionAndRotation(startPosition, startRotation);
         if (body != null)
         {
             // Leaving a socket must not turn the teleport into speed, so the part is held still
             // for the next couple of physics steps.
-            if (!IsHeld) body.isKinematic = false;
+            if (!IsHeld) body.isKinematic = locked;
             body.position = startPosition;
             body.rotation = startRotation;
             StopBody();
             stillSteps = 2;
         }
+        grabOff = null;
         if (was) Removed?.Invoke(this);
+    }
+
+    // Swaps the part for its installed look (the paste blob) or back.
+    private void SetHidden(bool hide)
+    {
+        if (hide == hidden) return;
+        hidden = hide;
+        foreach (var r in GetComponentsInChildren<Renderer>(true)) r.enabled = !hide;
+        foreach (var c in GetComponents<Collider>()) c.enabled = !hide;
+        installedVisual.SetActive(hide);
     }
 
     private void StopBody()
@@ -268,13 +380,14 @@ public class PCPart : MonoBehaviour
         transform.SetPositionAndRotation(socket.position, socket.rotation);
     }
 
-    // Sends a loose part back to the mat once it has been lying off the desk for a moment.
+    // Sends a loose part back to the mat once it has been lying off every desk it may use.
     private void CheckOffDesk()
     {
-        var bench = transform.parent;
-        if (bench == null || IsHeld || IsInstalled) { offDeskTime = 0f; return; }
-        Vector3 local = bench.InverseTransformPoint(transform.position);
-        bool off = local.y < -0.04f || Mathf.Abs(local.x) > 1.2f || Mathf.Abs(local.z) > 0.9f;
+        if (transform.parent == null || IsHeld || IsInstalled || locked) { offDeskTime = 0f; return; }
+        bool off = !OnArea(transform.parent);
+        if (off && restAreas != null)
+            foreach (var area in restAreas)
+                if (area != null && OnArea(area)) { off = false; break; }
         offDeskTime = off ? offDeskTime + Time.deltaTime : 0f;
         if (offDeskTime < returnDelay) return;
         ResetToStart();
@@ -282,16 +395,23 @@ public class PCPart : MonoBehaviour
         Returned?.Invoke(this);
     }
 
+    private bool OnArea(Transform bench)
+    {
+        Vector3 local = bench.InverseTransformPoint(transform.position);
+        return local.y >= -0.04f && Mathf.Abs(local.x) <= 1.2f && Mathf.Abs(local.z) <= 0.9f;
+    }
+
     // Briefly highlights the part and its slots, e.g. when it is picked in the inventory.
     public void Flash(float seconds = 2f) => flashUntil = Time.time + seconds;
 
     private void SetTint(Color? tint)
     {
-        if (tint == shownTint) return;
+        if (tint == shownTint || materials == null) return;
         shownTint = tint;
         for (int i = 0; i < materials.Length; i++)
         {
             var m = materials[i];
+            if (m == null) continue;
             SetColor(m, tint.HasValue ? Color.Lerp(baseColors[i], tint.Value, 0.55f) : baseColors[i]);
             if (!m.HasProperty(EmissionId)) continue;
             m.EnableKeyword("_EMISSION");
@@ -320,10 +440,10 @@ public class PCPart : MonoBehaviour
         }
     }
 
-    static Color GetColor(Material m) =>
+    public static Color GetColor(Material m) =>
         m == null ? Color.white : m.HasProperty(BaseColorId) ? m.GetColor(BaseColorId) : m.HasProperty(ColorId) ? m.GetColor(ColorId) : Color.white;
 
-    static void SetColor(Material m, Color c)
+    public static void SetColor(Material m, Color c)
     {
         if (m.HasProperty(BaseColorId)) m.SetColor(BaseColorId, c);
         else if (m.HasProperty(ColorId)) m.SetColor(ColorId, c);

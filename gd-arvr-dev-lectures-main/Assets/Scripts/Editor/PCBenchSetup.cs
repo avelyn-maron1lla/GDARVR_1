@@ -79,6 +79,9 @@ public static partial class PCBenchSetup
         }
         var existing = GameObject.Find(RootName);
         if (existing != null) Undo.DestroyObjectImmediate(existing);
+        // The case area used to be its own root object; it is now built inside the bench.
+        var oldCase = GameObject.Find(CaseRootName);
+        if (oldCase != null && oldCase.transform.parent == null) Undo.DestroyObjectImmediate(oldCase);
 
         var desk = FindDesk(rig.transform.position, out Bounds deskBounds);
         if (desk == null)
@@ -116,6 +119,7 @@ public static partial class PCBenchSetup
         rig.transform.SetPositionAndRotation(new Vector3(player.x, whole.min.y, player.z),
             Quaternion.LookRotation(forward, Vector3.up));
         ClearStandingSpot(player, forward);
+        AddCaseArea(root.transform, root.GetComponent<PCBuildController>());
 
         EnsureFolder(PrefabFolder);
         PrefabUtility.SaveAsPrefabAssetAndConnect(root, PrefabPath, InteractionMode.UserAction);
@@ -186,11 +190,11 @@ public static partial class PCBenchSetup
     }
 
     // Slides desk props (keyboard, mousepad, ...) that sit on the work mat out to the side.
-    static void ClearMat(Transform bench, GameObject desk, Vector3 forward, float maxPropHeight = 0.12f)
+    // matHalfWidth is in real metres, margin included (the Stage 1 mat is 0.75 m wide).
+    static void ClearMat(Transform bench, GameObject desk, Vector3 forward, float maxPropHeight = 0.12f, float matHalfWidth = 0.4f)
     {
         Vector3 side = Vector3.Cross(Vector3.up, forward);
-        // The mat is 0.75 x 0.4 m; keep a small margin around it.
-        float halfWidth = 0.4f * WorldScale, halfDepth = 0.22f * WorldScale;
+        float halfWidth = matHalfWidth * WorldScale, halfDepth = 0.22f * WorldScale;
         float top = bench.position.y;
         foreach (var t in Object.FindObjectsByType<Transform>(FindObjectsInactive.Exclude))
         {

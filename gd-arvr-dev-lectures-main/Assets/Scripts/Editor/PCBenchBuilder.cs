@@ -9,7 +9,8 @@ using UnityEngine;
 using UnityEngine.UI;
 
 // Builds the Stage 1 (motherboard) bench: the team's Motherboard with CPU, two DDR sticks,
-// an M.2 SSD and a graphics card, plus the info, hint, inventory and phone panels.
+// an M.2 SSD and a graphics card, plus the info, hint, inventory and phone panels. The board is
+// a part too, locked until Stage 1 is done; then it carries everything on it to the case.
 // Everything is laid out in real-world metres relative to the desk top; AddBench scales the
 // finished bench to the office.
 public static partial class PCBenchSetup
@@ -35,19 +36,33 @@ public static partial class PCBenchSetup
         board.transform.localPosition = new Vector3(0.17f, MatTop + 0.0075f, 0);
         board.transform.localRotation = Quaternion.identity;
         board.transform.localScale = Vector3.one * 0.1f;
+        var boardOutline = Find(board, "Cube");
+        var ioPorts = new[] { Find(board, "Cube/BackPanel/Cube (1)"), Find(board, "Cube/BackPanel/Cube (2)") };
+        // Sockets are set by the case bench; until Stage 1 is done the board cannot be picked up.
+        var boardPart = Finish(board, new Transform[0], new Renderer[0], 0.06f, 25f,
+            "Motherboard", "ASRock A520M-HDV", "ASRock",
+            "Socket AM4, AMD A520 chipset\n2 x DDR4 DIMM, up to 64 GB\n1 x M.2 (PCIe 3.0 x4), 1 x PCIe x16",
+            "The main circuit board. Every other part plugs into it, and it carries power and data between them.",
+            "Screws onto the standoffs in the case, with the I/O ports at the back. Takes the 24-pin and 8-pin power plugs from the PSU.",
+            "Lower the board onto the four brass standoffs in the case. Hold it by its edges or the I/O ports, not by the parts.",
+            new Vector3(0.17f, 0, 0), Quaternion.identity);
+        boardPart.locked = true;
+        board.GetComponent<Rigidbody>().mass = 0.8f;
         float boardTop = Top(root, Find(board, "Cube")).y;
         Renderer cpuPort = Find(board, "Cube/CPU/CPUPort");
+        var carried = new List<Transform>();
         Renderer dimm1 = Find(board, "Cube/SSD/Cube (1)");
         Renderer dimm2 = Find(board, "Cube/SSD/Cube (2)");
         Renderer pcie = Find(board, "Cube/CardPorts/Cube (1)");
 
         // The team board has no M.2 slot yet, so add one between the CPU and the PCIe slot.
         var m2 = Box(root, "M.2 Slot", new Vector3(0.19f, boardTop + 0.001f, 0.01f), new Vector3(0.085f, 0.002f, 0.026f), slot).GetComponent<Renderer>();
-        Box(root, "M.2 Connector", new Vector3(0.145f, boardTop + 0.003f, 0.01f), new Vector3(0.006f, 0.006f, 0.024f), dark);
+        carried.Add(m2.transform);
+        carried.Add(Box(root, "M.2 Connector", new Vector3(0.145f, boardTop + 0.003f, 0.01f), new Vector3(0.006f, 0.006f, 0.024f), dark).transform);
         // Pin 1 marker on the socket's near-left corner; the CPU carries a matching one.
         var portBounds = LocalBounds(root, cpuPort.gameObject);
-        Box(root, "CPU Socket Marker", new Vector3(portBounds.min.x + 0.004f, portBounds.max.y + 0.0005f, portBounds.min.z + 0.004f),
-            new Vector3(0.005f, 0.001f, 0.005f), gold);
+        carried.Add(Box(root, "CPU Socket Marker", new Vector3(portBounds.min.x + 0.004f, portBounds.max.y + 0.0005f, portBounds.min.z + 0.004f),
+            new Vector3(0.005f, 0.001f, 0.005f), gold).transform);
 
         var parts = new List<PCPart>();
 
@@ -118,15 +133,27 @@ public static partial class PCBenchSetup
             new Vector3(-0.22f, 0, -0.12f), Quaternion.Euler(90, 0, 0)));
 
         foreach (var part in parts) part.preview = RenderPreview(part.gameObject);
+        boardPart.preview = RenderPreview(board);
+        foreach (var part in parts)
+            foreach (var socket in part.sockets)
+                if (!carried.Contains(socket)) carried.Add(socket);   // the RAM sticks share their slots
 
         // Controller and panels.
         root.gameObject.AddComponent<PlayerStartFacing>();
         var controller = root.gameObject.AddComponent<PCBuildController>();
         controller.parts = parts.ToArray();
-        controller.infoPanel = BuildInfoPanel(root);
+        controller.infoPanel = BuildInfoPanel(root, new Vector3(0f, 0.40f, 0f), 0.45f, 0f);
         controller.hintPanel = BuildHintPanel(root);
         controller.inventory = BuildInventory(root, controller, parts);
         controller.phone = BuildPhone(root);
+
+        var assembly = root.gameObject.AddComponent<BoardAssembly>();
+        assembly.board = boardPart;
+        assembly.parts = parts.ToArray();
+        assembly.carried = carried.ToArray();
+        assembly.outline = boardOutline;
+        assembly.ports = ioPorts;
+        controller.assembly = assembly;
     }
 
     // ---------- parts ----------
@@ -209,7 +236,8 @@ public static partial class PCBenchSetup
         go.transform.localRotation = restRotation;
         var root = go.transform.parent;
         var b = LocalBounds(root, go);
-        go.transform.localPosition = new Vector3(restPosition.x, MatTop + 0.0005f - b.min.y, restPosition.z);
+        // restPosition.y lifts the part above the mat (a part resting on a shelf).
+        go.transform.localPosition = new Vector3(restPosition.x, MatTop + restPosition.y + 0.0005f - b.min.y, restPosition.z);
         return p;
     }
 
@@ -293,11 +321,13 @@ public static partial class PCBenchSetup
     }
 
     // Bounds of a renderer set in `space`'s local coordinates (exact for the bench's 90-degree turns).
-    static Bounds LocalBounds(Transform space, GameObject go)
+    static Bounds LocalBounds(Transform space, GameObject go) => LocalBounds(space, go.GetComponentsInChildren<Renderer>());
+
+    static Bounds LocalBounds(Transform space, params Renderer[] renderers)
     {
         bool any = false;
         var b = new Bounds();
-        foreach (var r in go.GetComponentsInChildren<Renderer>())
+        foreach (var r in renderers)
         {
             var w = r.bounds;
             for (int i = 0; i < 8; i++)
@@ -398,13 +428,13 @@ public static partial class PCBenchSetup
 
     // ---------- panels ----------
 
-    static InfoPanel BuildInfoPanel(Transform root)
+    static InfoPanel BuildInfoPanel(Transform root, Vector3 center, float width, float yaw)
     {
         var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(ComponentPanelPath);
         if (prefab == null) throw new System.Exception("ComponentUI_Sample prefab not found.");
         var panel = (GameObject)PrefabUtility.InstantiatePrefab(prefab, root);
         panel.name = "Info Panel";
-        FitCanvas(panel, root.TransformPoint(new Vector3(0f, 0.40f, 0f)), 0.45f);
+        FitCanvas(panel, root.TransformPoint(center), width, yaw);
         var info = panel.AddComponent<InfoPanel>();
         info.content = panel.transform.Find("Canvas").gameObject;
         info.title = FindText(panel, "Canvas/Panel/NamePanel/Text (TMP)");
@@ -580,11 +610,11 @@ public static partial class PCBenchSetup
     }
 
     // Scales and moves a world-space UI prefab so its visible panel is `width` wide, centred on `center`.
-    static void FitCanvas(GameObject panel, Vector3 center, float width)
+    static void FitCanvas(GameObject panel, Vector3 center, float width, float yaw = 0f)
     {
         var visible = panel.transform.Find("Canvas/Panel") as RectTransform;
         if (visible == null) return;
-        panel.transform.localRotation = Quaternion.identity;
+        panel.transform.localRotation = Quaternion.Euler(0, yaw, 0);
         float current = visible.rect.width * visible.lossyScale.x;
         float target = width * panel.transform.parent.lossyScale.x;
         if (current > 0.0001f) panel.transform.localScale *= target / current;

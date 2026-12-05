@@ -4,15 +4,22 @@ using UnityEngine;
 // Play Mode helpers for testing the PC bench without a headset.
 public static class PCBenchDebug
 {
+    // The Stage 1 controller: the one with no stage before it.
+    static PCBuildController FirstStage()
+    {
+        foreach (var controller in Object.FindObjectsByType<PCBuildController>(FindObjectsInactive.Exclude))
+            if (controller.previousStage == null) return controller;
+        return null;
+    }
+
+    // Installs the next part, or tightens its screws, going through the stages in order.
     [MenuItem("VR PC Builder/Debug/Install Next Part")]
     static void InstallNext()
     {
-        foreach (var controller in Object.FindObjectsByType<PCBuildController>(FindObjectsInactive.Exclude))
-        foreach (var part in controller.parts)
-            if (part != null && !part.IsInstalled)
+        for (var stage = FirstStage(); stage != null; stage = stage.nextStage)
+            if (stage.DebugAdvance())
             {
-                part.Install();
-                Debug.Log($"PC bench debug: installed {part.partName}");
+                Debug.Log($"PC bench debug: advanced {stage.name}");
                 return;
             }
         Debug.Log("PC bench debug: every part is already installed.");
@@ -21,14 +28,14 @@ public static class PCBenchDebug
     [MenuItem("VR PC Builder/Debug/Reset Build")]
     static void ResetBuild()
     {
-        foreach (var controller in Object.FindObjectsByType<PCBuildController>(FindObjectsInactive.Exclude))
-            controller.ResetBuild();
+        var first = FirstStage();
+        if (first != null) first.ResetBuild();
     }
 
     [MenuItem("VR PC Builder/Debug/Show Info for Next Part")]
     static void ShowInfoNext()
     {
-        foreach (var controller in Object.FindObjectsByType<PCBuildController>(FindObjectsInactive.Exclude))
+        for (var controller = FirstStage(); controller != null; controller = controller.nextStage)
             foreach (var part in controller.parts)
                 if (part != null && !part.IsInstalled)
                 {
@@ -41,13 +48,19 @@ public static class PCBenchDebug
     [MenuItem("VR PC Builder/Debug/Capture Bench Views")]
     static void CaptureViews()
     {
-        var benches = Object.FindObjectsByType<PCBuildController>(FindObjectsInactive.Exclude);
-        if (benches.Length == 0) return;
-        var root = benches[0].transform;
+        var first = FirstStage();
+        if (first == null) return;
+        var root = first.transform;
         Capture(root, "front", new Vector3(0, 0.8f, -0.75f), new Vector3(0, 0.15f, 0.05f), 75);
         Capture(root, "left", new Vector3(-0.45f, 0.7f, -0.6f), new Vector3(-0.45f, 0.2f, 0f), 60);
         Capture(root, "right", new Vector3(0.45f, 0.7f, -0.6f), new Vector3(0.5f, 0.2f, 0f), 60);
         Capture(root, "mat", new Vector3(-0.1f, 0.55f, -0.4f), new Vector3(-0.05f, 0f, 0f), 55);
+        if (first.nextStage != null)
+        {
+            var area = first.nextStage.transform;
+            Capture(area, "case_front", new Vector3(0, 0.75f, -0.75f), new Vector3(0, 0.15f, 0.05f), 75);
+            Capture(area, "case_top", new Vector3(0, 0.55f, -0.3f), new Vector3(0, 0.05f, 0.02f), 55);
+        }
         Debug.Log("PC_CAPTURE_DONE");
     }
 
@@ -106,8 +119,7 @@ public static class PCBenchDebug
     [MenuItem("VR PC Builder/Debug/Check Overlaps")]
     public static void CheckOverlaps()
     {
-        var benches = Object.FindObjectsByType<PCBuildController>(FindObjectsInactive.Exclude);
-        var bench = benches.Length > 0 ? benches[0] : null;
+        var bench = FirstStage();
         if (bench == null) { Debug.LogWarning("PC_OVERLAP: no bench"); return; }
         var targets = new System.Collections.Generic.List<(string, Bounds)>();
         foreach (var canvas in bench.GetComponentsInChildren<Canvas>(true))
@@ -133,7 +145,7 @@ public static class PCBenchDebug
         var log = new System.Text.StringBuilder();
         foreach (var renderer in Object.FindObjectsByType<Renderer>(FindObjectsInactive.Exclude))
         {
-            if (renderer.transform.IsChildOf(bench.transform)) continue;
+            if (renderer.transform.IsChildOf(bench.transform)) continue;   // includes the case area
             if (renderer is ParticleSystemRenderer || renderer is TrailRenderer || renderer is LineRenderer) continue;
             if (renderer.bounds.size.magnitude > 30f) continue; // walls, floor
             foreach (var (name, b) in targets)

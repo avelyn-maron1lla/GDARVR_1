@@ -2,13 +2,13 @@ using UnityEditor;
 using UnityEngine;
 
 // Wraps our Blender part models (Assets/Models/PCBuilder/*.fbx, made by
-// Tools/Blender/pc_part_models.py) in prefabs that face our part conventions: front -z, up +y.
+// Tools/Blender/pc_part_models.py, exported by export_fbx.py) in prefabs that face our part conventions: front -z, up +y.
 // Blender's FBX export arrives turned 180 degrees about y, so each model is turned back here.
 public static partial class PCBenchSetup
 {
     const string ModelFolder = "Assets/Models/PCBuilder";
     const string ModelPrefabFolder = "Assets/Prefabs/PCBuilder/Models";
-    static readonly string[] PartModels = { "Case", "PSU", "Case Fan", "Thermal Paste", "Screwdriver", "GPU", "SSD" };
+    static readonly string[] PartModels = { "Case", "PSU", "Case Fan", "Thermal Paste", "Screwdriver", "Screw", "CPU Cooler", "GPU", "SSD" };
 
     [MenuItem("VR PC Builder/Build Part Models")]
     static void BuildPartModels()

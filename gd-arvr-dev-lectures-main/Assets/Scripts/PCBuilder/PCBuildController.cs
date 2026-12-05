@@ -1,20 +1,32 @@
 using UnityEngine;
 using UnityEngine.Events;
 
-// Runs the Stage 1 (motherboard) bench: shows part info, the fits / wrong-slot hints, the
-// inventory checklist and the phone guide, and plays a sound for each event.
-// The parts array is in the suggested build order; the phone points at the first missing one.
+// Runs one stage of the build (Stage 1 the motherboard, Stage 2 the case): shows part info, the
+// fits / wrong-slot / problem hints, the inventory checklist and the phone guide, and plays a
+// sound for each event. The parts array is in the suggested build order; the phone points at the
+// first part that is not in yet, or not screwed down yet. A later stage waits for the one before.
 [DefaultExecutionOrder(1001)]
 public class PCBuildController : MonoBehaviour
 {
     public PCPart[] parts;
+    [Tooltip("Tools used in this stage: they show their info but are not part of the progress.")]
+    public PCPart[] tools;
+    public Screwdriver screwdriver;
     public InfoPanel infoPanel;
     public HintPanel hintPanel;
     public InventoryPanel inventory;
     public PhoneGuide phone;
     [Range(0, 1)] public float volume = 0.6f;
     [TextArea] public string completeMessage =
-        "You did it! Every part is on the board. Next up: moving it into the case. Grab any part if you want to try again.";
+        "You did it! Every part is on the board. Now pick the whole board up by its edges or the I/O ports and carry it to the case on the table behind you. Walk there with the thumbstick.";
+    [TextArea] public string screwMessage =
+        "Screw the {0} down: touch the screwdriver tip to each glowing screw. The screwdriver is on the shelf.";
+    [TextArea] public string waitingMessage = "Finish the motherboard on the other desk first, then bring it here.";
+    [Tooltip("The stage that must be complete before this one starts.")]
+    public PCBuildController previousStage;
+    public PCBuildController nextStage;
+    [Tooltip("Stage 1: makes the finished board one carryable piece.")]
+    public BoardAssembly assembly;
 
     public UnityEvent onBuildComplete;
     public bool IsComplete { get; private set; }
@@ -39,9 +51,15 @@ public class PCBuildController : MonoBehaviour
         completeClip = Tones(rate, 0.12f, 0.45f, 523.25f, 659.25f, 783.99f, 1046.5f);
     }
 
+    private System.Collections.Generic.IEnumerable<PCPart> AllParts()
+    {
+        foreach (var part in parts) if (part != null) yield return part;
+        if (tools != null) foreach (var tool in tools) if (tool != null) yield return tool;
+    }
+
     private void OnEnable()
     {
-        foreach (var part in parts)
+        foreach (var part in AllParts())
         {
             part.PickedUp += OnPickedUp;
             part.Selected += OnSelected;
@@ -49,14 +67,16 @@ public class PCBuildController : MonoBehaviour
             part.Removed += OnRemoved;
             part.AlignmentChanged += OnHintChanged;
             part.WrongSlotChanged += OnHintChanged;
+            part.ProblemChanged += OnHintChanged;
             part.Returned += OnReturned;
         }
         if (phone != null) phone.MessageChanged += OnPhoneMessage;
+        if (screwdriver != null) screwdriver.ScrewDriven += OnScrewDriven;
     }
 
     private void OnDisable()
     {
-        foreach (var part in parts)
+        foreach (var part in AllParts())
         {
             part.PickedUp -= OnPickedUp;
             part.Selected -= OnSelected;
@@ -64,9 +84,11 @@ public class PCBuildController : MonoBehaviour
             part.Removed -= OnRemoved;
             part.AlignmentChanged -= OnHintChanged;
             part.WrongSlotChanged -= OnHintChanged;
+            part.ProblemChanged -= OnHintChanged;
             part.Returned -= OnReturned;
         }
         if (phone != null) phone.MessageChanged -= OnPhoneMessage;
+        if (screwdriver != null) screwdriver.ScrewDriven -= OnScrewDriven;
     }
 
     private void Start() => RefreshProgress();
@@ -97,12 +119,19 @@ public class PCBuildController : MonoBehaviour
         Play(selectClip, part.transform.position);
     }
 
+    // Puts this stage's parts and tools back. Resetting a stage also resets the stages after it,
+    // and Stage 1 takes its parts off the carried board again.
     public void ResetBuild()
     {
-        foreach (var part in parts) part.ResetToStart();
+        if (nextStage != null) nextStage.ResetBuild();
+        if (assembly != null) assembly.Detach();
+        foreach (var part in AllParts()) part.ResetToStart();
         if (hintPanel != null) hintPanel.Hide();
         RefreshProgress();
     }
+
+    // Installed, and screwed down if it has screws.
+    public static bool IsDone(PCPart part) => part.IsInstalled && (!part.HasScrews || part.IsSecured);
 
     private void OnPickedUp(PCPart part)
     {
@@ -114,9 +143,20 @@ public class PCBuildController : MonoBehaviour
 
     private void OnHintChanged(PCPart part)
     {
-        if (hintPanel == null || !part.IsHeld) return;
+        if (hintPanel == null) return;
+        if (!part.IsHeld)
+        {
+            // Let go: leave the last hint up for a moment.
+            if (hideHintAt < 0f && part.Problem == null) hideHintAt = Time.time + 1.5f;
+            return;
+        }
         hideHintAt = -1f;
-        if (part.IsAligned)
+        if (part.Problem != null)
+        {
+            hintPanel.Show(part.transform, part.Problem, PCPart.Red);
+            Play(wrongClip, part.transform.position);
+        }
+        else if (part.IsAligned)
         {
             hintPanel.Show(part.transform, $"Fits! Let go to install the {part.partName}.", PCPart.Green);
             Play(fitClip, part.transform.position);
@@ -143,25 +183,58 @@ public class PCBuildController : MonoBehaviour
         RefreshProgress();
     }
 
+    private void OnScrewDriven(PCScrew screw)
+    {
+        Play(installClip, screw.transform.position);
+        var part = screw.owner;
+        if (hintPanel != null && part != null)
+        {
+            string text = part.IsSecured ? $"The {part.partName} is screwed down." : $"Tight! {part.DrivenScrews} of {part.screws.Length} screws in the {part.partName}.";
+            hintPanel.Show(screwdriver.part.transform, text, PCPart.Green);
+            hideHintAt = Time.time + 2f;
+        }
+        RefreshProgress();
+    }
+
     private void OnPhoneMessage()
     {
         if (phone != null) Play(messageClip, phone.transform.position);
     }
 
-    private void RefreshProgress()
+    public void RefreshProgress()
     {
         if (inventory != null) inventory.Refresh();
         PCPart next = null;
         foreach (var part in parts)
-            if (!part.IsInstalled) { next = part; break; }
+            if (!IsDone(part)) { next = part; break; }
         bool complete = next == null;
-        if (phone != null) phone.SetObjective(complete ? completeMessage : next.guideHint);
-        if (complete && !IsComplete)
+        bool waiting = previousStage != null && !previousStage.IsComplete;
+        if (phone != null)
+            phone.SetObjective(waiting ? waitingMessage : complete ? completeMessage
+                : next.IsInstalled ? string.Format(screwMessage, next.partName) : next.guideHint);
+        bool wasComplete = IsComplete;
+        IsComplete = complete;
+        if (complete && !wasComplete)
         {
             Play(completeClip, transform.position);
+            if (assembly != null) assembly.Attach();
             onBuildComplete?.Invoke();
         }
-        IsComplete = complete;
+        if (complete != wasComplete && nextStage != null) nextStage.RefreshProgress();
+    }
+
+    // Debug: installs the next part, or drives its screws if it is in but loose. False when done.
+    public bool DebugAdvance()
+    {
+        foreach (var part in parts)
+        {
+            if (IsDone(part)) continue;
+            if (!part.IsInstalled) part.Install();
+            else foreach (var screw in part.screws) screw.Drive();
+            RefreshProgress();
+            return true;
+        }
+        return false;
     }
 
     private void Play(AudioClip clip, Vector3 at)

@@ -1,0 +1,30 @@
+"""Builds part models with pc_part_models.py and exports them as FBX to Assets/Models/PCBuilder.
+No Blender UI or MCP needed. From the project folder:
+
+    blender --background --factory-startup --python Tools/Blender/export_fbx.py -- "CPU Cooler" Screw
+
+With no names after "--" every part is exported. The settings match the earlier exports
+(axes baked in, so the FBX root has no rotation or scale).
+"""
+import bpy, os, sys
+
+here = os.path.dirname(os.path.abspath(__file__))
+out = os.path.normpath(os.path.join(here, "..", "..", "Assets", "Models", "PCBuilder"))
+g = {"__name__": "pc_part_models"}
+exec(open(os.path.join(here, "pc_part_models.py"), encoding="utf-8").read(), g)
+
+parts = {"Case": "build_case", "PSU": "build_psu", "Case Fan": "build_case_fan", "Thermal Paste": "build_thermal_paste",
+         "Screwdriver": "build_screwdriver", "Screw": "build_screw", "CPU Cooler": "build_cpu_cooler",
+         "GPU": "build_gpu", "SSD": "build_ssd"}
+names = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else list(parts)
+for name in names:
+    g[parts[name]]()
+    root = bpy.data.objects[name]
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in [root] + list(root.children):
+        o.hide_set(False)
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = root
+    bpy.ops.export_scene.fbx(filepath=os.path.join(out, name + ".fbx"), use_selection=True,
+                             apply_scale_options="FBX_SCALE_ALL", bake_space_transform=True)
+    print("EXPORTED", name)

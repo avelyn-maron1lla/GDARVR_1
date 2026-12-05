@@ -1,12 +1,10 @@
 """Builds the VR PC Builder part models in Blender (5.x): case, PSU, case fan, thermal paste,
-screwdriver, GPU and SSD. Real-world metres, each model in its own collection under an empty
+screwdriver, screw, CPU cooler, GPU and SSD. Real-world metres, each model in its own collection under an empty
 named after the part, centred on the origin.
 
-Run it in Blender's Text Editor (or through Unity's MCP blender_bridge run_python), then export
-each part root as FBX to Assets/Models/PCBuilder/<Part>.fbx (blender_bridge import_model with
-format "fbx" and target_size 0 does this; then move the file there). In Unity run
-VR PC Builder > Build Part Models, which turns each model 180 degrees about y to match our part
-conventions (front -z, up +y).
+Export with Tools/Blender/export_fbx.py (headless Blender, writes Assets/Models/PCBuilder/<Part>.fbx).
+In Unity run VR PC Builder > Build Part Models, which turns each model 180 degrees about y to match
+our part conventions (front -z, up +y).
 
 Blender axes used here: x across, y front (-y) to back (+y), z up.
 """
@@ -120,6 +118,7 @@ def smooth(o, angle=35):
 def join(name, objs, c):
     """Merges objects into one mesh, keeping each one's material."""
     objs = [o for o in objs if o is not None]
+    bpy.context.view_layer.update()    # new objects' matrix_world is stale until the next update
     bm = bmesh.new(); mats = []
     me = bpy.data.meshes.new(name)
     for o in objs:
@@ -252,7 +251,6 @@ def build_case():
             if (x - fx) ** 2 + (z - fz) ** 2 < (fr - 0.005) ** 2:
                 hexes.append(((x, d/2 - t/2, z), 0.0045, 0.03, "y", 6))
     cut(back, cyls("cut", hexes, None, c))
-    parts.append(cyls("Fan Screws", [((fx + sx * 0.0525, d/2 + 0.0008, fz + sz * 0.0525), 0.0025, 0.0016, "y", 12) for sx in (-1, 1) for sz in (-1, 1)], silver, c))
     bevel(back, 0.0015)
     parts.append(back)
     parts.append(boxes("Slot Covers", [((0.02, d/2 - t - 0.001, 0.035 - i * 0.0203), (0.11, 0.0012, 0.017)) for i in range(7)], silver, c))
@@ -261,9 +259,10 @@ def build_case():
                                 ((-w/2 + 0.0008, 0, -h/2 + t + 0.006), (0.0016, d - 0.03, 0.012)),
                                 ((-w/2 + 0.0008, d/2 - t - 0.006, 0), (0.0016, 0.012, h - 0.02))], steel, c))
     tray_in = w/2 - t
-    board_back, board_top = d/2 - t - 0.012, h/2 - t - 0.02
-    st = [((tray_in - 0.003, board_back + yy, board_top + zz), 0.0032, 0.006, "x", 6)
-          for zz in (-0.02, -0.142, -0.282) for yy in (-0.01, -0.124, -0.23)]
+    # Four standoffs under the corners of the team's 300 x 200 mm motherboard (300 mm front to back, holes 12 mm in),
+    # board centred at y 0.06, z 0.04. PCCaseBench.cs uses the same numbers.
+    st = [((tray_in - 0.003, 0.06 + yy, 0.04 + zz), 0.0032, 0.006, "x", 6)
+          for zz in (-0.088, 0.088) for yy in (-0.138, 0.138)]
     parts.append(cyls("Standoffs", st, brass, c))
     parts.append(cyls("Standoff Holes", [((tray_in - 0.0061, p[0][1], p[0][2]), 0.0013, 0.0004, "x", 8) for p in st], black, c))
     gr = boxes("Grommets", [((tray_in + 0.0012, -d/2 + 0.115, z), (0.003, 0.022, 0.074)) for z in (0.12, 0.0, -0.12)], black, c)
@@ -413,6 +412,53 @@ def build_screwdriver():
     parent_all("Screwdriver", [sd], c)
 
 
+def build_screw():
+    """Phillips pan-head case screw: 8 mm head on +z, 6 mm thread down -z, origin under the head."""
+    clear_coll("Screw"); c = coll("Screw")
+    steel = mat("Silver", (0.6,0.62,0.65), metal=1.0, rough=0.35)
+    head = lathe("Head", [(0, 0), (0.004, 0), (0.004, 0.0012), (0.0034, 0.0024), (0.002, 0.003), (0, 0.003)], steel, c, seg=32, axis="z")
+    for size in ((0.0048, 0.0011, 0.0024), (0.0011, 0.0048, 0.0024)):    # one cut per slot: both at once fails
+        cut(head, box("cut", (0, 0, 0.003), size, None, c))
+    thread = cyl("Thread", (0, 0, -0.003), 0.0017, 0.006, steel, c, seg=16)
+    ridges = [torus(f"Ridge {i}", (0, 0, -0.0008 - i * 0.001), 0.0017, 0.00035, steel, c, seg=16, rseg=6) for i in range(5)]
+    screw = join("Screw Mesh", [head, thread] + ridges, c); smooth(screw, 40)
+    parent_all("Screw", [screw], c)
+
+
+def build_cpu_cooler():
+    """Low-profile stock CPU cooler, 100 x 100 x 52 mm: copper contact on the bottom (z 0), radial
+    aluminium fins, 92 mm fan in a shroud on top, four spring-loaded screws at the corners."""
+    clear_coll("CPU Cooler"); c = coll("CPU Cooler")
+    alu = mat("Heatsink", (0.55,0.56,0.58), metal=1.0, rough=0.35)
+    copper = mat("Copper", (0.75,0.4,0.25), metal=1.0, rough=0.3)
+    shroud_m = mat("Cooler Shroud", (0.025,0.025,0.028), rough=0.5)
+    blade_m = mat("Fan Blade", (0.035,0.035,0.04), rough=0.5)
+    silver = mat("Silver", (0.6,0.62,0.65), metal=1.0, rough=0.35)
+    accent = mat("GPU Accent", (0.45,0.47,0.5), metal=1.0, rough=0.3)
+    black = mat("Black", (0.005,0.005,0.005), rough=0.8)
+    parts = []
+    parts.append(cyl("Contact", (0, 0, 0.001), 0.016, 0.002, copper, c, seg=48))
+    parts.append(cyl("Core", (0, 0, 0.021), 0.019, 0.038, alu, c, seg=48))
+    fins = []
+    for i in range(56):
+        a = math.radians(360.0 * i / 56)
+        fins.append(((0.033 * math.cos(a), 0.033 * math.sin(a), 0.021), (0.04, 0.0009, 0.034), (0, 0, math.degrees(a))))
+    parts.append(boxes("Fins", fins, alu, c))
+    sh = box("Shroud", (0, 0, 0.046), (0.1, 0.1, 0.012), shroud_m, c)
+    cut(sh, cyls("cut", [((0, 0, 0.046), 0.0455, 0.03, "z", 72)], None, c))
+    bevel(sh, 0.003, seg=3)
+    parts.append(sh)
+    parts.append(boxes("Corner Posts", [((sx * 0.039, sy * 0.039, 0.021), (0.012, 0.012, 0.038)) for sx in (-1, 1) for sy in (-1, 1)], shroud_m, c))
+    parts.append(torus("Fan Ring", (0, 0, 0.0515), 0.0458, 0.0012, accent, c, seg=72, rseg=8))
+    parts.append(blades("Fan", 7, 0.018, 0.044, 0.026, 28, 0.046, blade_m, c, sweep=30))
+    parts.append(cyl("Hub", (0, 0, 0.046), 0.018, 0.011, blade_m, c, seg=48))
+    parts.append(cyl("Hub Cap", (0, 0, 0.0516), 0.0145, 0.0004, accent, c, seg=48))
+    parts.append(cyls("Spring Screws", [((sx * 0.039, sy * 0.039, 0.0535), 0.0042, 0.003, "z", 24) for sx in (-1, 1) for sy in (-1, 1)], silver, c))
+    parts.append(box("Fan Lead", (0.05, -0.02, 0.046), (0.006, 0.004, 0.003), black, c))
+    cooler = join("CPU Cooler Mesh", parts, c); smooth(cooler)
+    parent_all("CPU Cooler", [cooler], c)
+
+
 def build_gpu():
     """Dual-fan graphics card: length along x (bracket at -x), gold fingers at -z, fans face -y.
     The fingers' centre sits about 5 cm towards +x from the card's centre."""
@@ -500,5 +546,5 @@ def build_ssd():
 
 
 if __name__ == "__main__":
-    for build in (build_case, build_psu, build_case_fan, build_thermal_paste, build_screwdriver, build_gpu, build_ssd):
+    for build in (build_case, build_psu, build_case_fan, build_thermal_paste, build_screwdriver, build_screw, build_cpu_cooler, build_gpu, build_ssd):
         build()
