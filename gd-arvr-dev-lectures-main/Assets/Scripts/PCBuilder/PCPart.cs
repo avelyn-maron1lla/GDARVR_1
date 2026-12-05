@@ -6,6 +6,8 @@ using UnityEngine;
 // A PC component on the bench. It is picked up like any grabbable (hand or controller grip),
 // highlights teal when pointed at or held, green when lined up with one of its slots and red
 // near a slot meant for another part. Letting go while lined up installs it.
+// Loose parts are real rigidbodies: they fall, tumble and can be thrown. Installed parts are
+// held kinematic in their socket. A part that falls off the desk goes back to its mat spot.
 // Run after the SDK's grab updates so snapping wins on the release frame.
 [DefaultExecutionOrder(1000)]
 public class PCPart : MonoBehaviour
@@ -31,6 +33,12 @@ public class PCPart : MonoBehaviour
     public float snapDistance = 0.06f;
     public float snapAngle = 30f;
 
+    [Header("Physics")]
+    [Tooltip("Extra gravity so falls look right in a scaled-up room (the bench's scale - 1 when zero).")]
+    public float extraGravity = 0f;
+    [Tooltip("Seconds a part may lie off the desk before it returns to the mat.")]
+    public float returnDelay = 1.5f;
+
     public Transform InstalledSocket { get; private set; }
     public bool IsInstalled => InstalledSocket != null;
     public bool IsHeld { get; private set; }
@@ -40,7 +48,7 @@ public class PCPart : MonoBehaviour
     // The part whose slot this one is being held against, if it is the wrong slot.
     public PCPart WrongSlotOwner { get; private set; }
 
-    public event Action<PCPart> PickedUp, Selected, Installed, Removed, AlignmentChanged, WrongSlotChanged;
+    public event Action<PCPart> PickedUp, Selected, Installed, Removed, AlignmentChanged, WrongSlotChanged, Returned;
 
     public static readonly Color Teal = new Color(0.1f, 0.8f, 0.8f);
     public static readonly Color Green = new Color(0.25f, 0.95f, 0.4f);
@@ -51,6 +59,9 @@ public class PCPart : MonoBehaviour
     static readonly Dictionary<Renderer, Color> SlotColors = new Dictionary<Renderer, Color>();
 
     private Grabbable grabbable;
+    private Rigidbody body;
+    private float offDeskTime;
+    private int stillSteps;
     private RayInteractable ray;
     private readonly List<IInteractableView> views = new List<IInteractableView>();
     private Material[] materials;
@@ -66,6 +77,21 @@ public class PCPart : MonoBehaviour
     {
         startPosition = transform.position;
         startRotation = transform.rotation;
+        body = GetComponent<Rigidbody>();
+        if (extraGravity <= 0f && transform.parent != null) extraGravity = Mathf.Max(0f, transform.parent.lossyScale.x - 1f);
+    }
+
+    private void FixedUpdate()
+    {
+        if (body == null) return;
+        if (stillSteps > 0)
+        {
+            stillSteps--;
+            StopBody();
+        }
+        if (IsInstalled && !IsHeld && !body.isKinematic) Hold(InstalledSocket);
+        else if (!body.isKinematic && extraGravity > 0f)
+            body.AddForce(Physics.gravity * extraGravity, ForceMode.Acceleration);
     }
 
     private void OnEnable()
@@ -168,7 +194,14 @@ public class PCPart : MonoBehaviour
             WrongSlotChanged?.Invoke(this);
         }
 
-        if (wasHeld && !IsHeld && aligned != null) Install(aligned);
+        if (wasHeld && !IsHeld)
+        {
+            if (aligned != null) Install(aligned);
+            else if (body != null) body.isKinematic = false;
+        }
+        // The SDK can release its kinematic lock after this runs; keep installed parts in place.
+        if (IsInstalled && !IsHeld && body != null && !body.isKinematic) Hold(InstalledSocket);
+        CheckOffDesk();
 
         Color? tint = null;
         if (IsHeld) tint = IsAligned ? Green : WrongSlotOwner != null ? Red : Teal;
@@ -189,7 +222,7 @@ public class PCPart : MonoBehaviour
         if (socket == null) return;
         InstalledSocket = socket;
         AlignedSocket = null;
-        transform.SetPositionAndRotation(socket.position, socket.rotation);
+        Hold(socket);
         Installed?.Invoke(this);
     }
 
@@ -198,8 +231,55 @@ public class PCPart : MonoBehaviour
     {
         bool was = IsInstalled;
         InstalledSocket = null;
+        offDeskTime = 0f;
         transform.SetPositionAndRotation(startPosition, startRotation);
+        if (body != null)
+        {
+            // Leaving a socket must not turn the teleport into speed, so the part is held still
+            // for the next couple of physics steps.
+            if (!IsHeld) body.isKinematic = false;
+            body.position = startPosition;
+            body.rotation = startRotation;
+            StopBody();
+            stillSteps = 2;
+        }
         if (was) Removed?.Invoke(this);
+    }
+
+    private void StopBody()
+    {
+        if (body == null || body.isKinematic) return;
+        body.linearVelocity = Vector3.zero;
+        body.angularVelocity = Vector3.zero;
+    }
+
+    // Freezes the part at a pose (its socket).
+    private void Hold(Transform socket)
+    {
+        if (body != null)
+        {
+            if (!body.isKinematic)
+            {
+                body.linearVelocity = Vector3.zero;
+                body.angularVelocity = Vector3.zero;
+            }
+            body.isKinematic = true;
+        }
+        transform.SetPositionAndRotation(socket.position, socket.rotation);
+    }
+
+    // Sends a loose part back to the mat once it has been lying off the desk for a moment.
+    private void CheckOffDesk()
+    {
+        var bench = transform.parent;
+        if (bench == null || IsHeld || IsInstalled) { offDeskTime = 0f; return; }
+        Vector3 local = bench.InverseTransformPoint(transform.position);
+        bool off = local.y < -0.04f || Mathf.Abs(local.x) > 1.2f || Mathf.Abs(local.z) > 0.9f;
+        offDeskTime = off ? offDeskTime + Time.deltaTime : 0f;
+        if (offDeskTime < returnDelay) return;
+        ResetToStart();
+        Flash();
+        Returned?.Invoke(this);
     }
 
     // Briefly highlights the part and its slots, e.g. when it is picked in the inventory.

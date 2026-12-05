@@ -30,7 +30,8 @@ public static partial class PCBenchSetup
         var label = Mat("Label", new Color(0.9f, 0.9f, 0.9f));
         var slot = Mat("Slot", new Color(0.15f, 0.15f, 0.17f));
 
-        Box(root, "Work Mat", new Vector3(0, MatTop / 2, 0), new Vector3(0.75f, MatTop, 0.4f), Mat("Mat", new Color(0.12f, 0.13f, 0.14f)));
+        var mat = Box(root, "Work Mat", new Vector3(0, MatTop / 2, 0), new Vector3(0.75f, MatTop, 0.4f), Mat("Mat", new Color(0.12f, 0.13f, 0.14f)));
+        mat.AddComponent<BoxCollider>().sharedMaterial = PartPhysics();
 
         // The team's motherboard: 2 x 3 units, so 0.1 scale makes it 20 x 30 cm.
         var board = InstantiateTeam("Motherboard", root);
@@ -180,6 +181,23 @@ public static partial class PCBenchSetup
         collider.size = own.size;
 
         QuickActionsAPI.AddGrabInteraction(go);
+        collider.sharedMaterial = PartPhysics();
+        // Loose parts fall and can be thrown; the grab holds them kinematic, and PCPart freezes
+        // them in their socket once installed.
+        var body = go.GetComponent<Rigidbody>();
+        body.isKinematic = false;
+        body.useGravity = true;
+        body.mass = partName == "GPU" ? 1.5f : 0.4f;
+        body.interpolation = RigidbodyInterpolation.Interpolate;
+        body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+        var grabSettings = new SerializedObject(go.GetComponent<Grabbable>());
+        grabSettings.FindProperty("_kinematicWhileSelected").boolValue = true;
+        grabSettings.FindProperty("_throwWhenUnselected").boolValue = true;
+        grabSettings.FindProperty("_forceKinematicDisabled").boolValue = true;
+        grabSettings.ApplyModifiedPropertiesWithoutUndo();
+        int partLayer = LayerMask.NameToLayer(PCBuildController.PartLayer);
+        if (partLayer >= 0)
+            foreach (var t in go.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = partLayer;
         var surface = go.AddComponent<ColliderSurface>();
         surface.InjectCollider(collider);
         var ray = go.AddComponent<RayInteractable>();
@@ -203,6 +221,67 @@ public static partial class PCBenchSetup
         var b = LocalBounds(root, go);
         go.transform.localPosition = new Vector3(restPosition.x, MatTop + 0.0005f - b.min.y, restPosition.z);
         return p;
+    }
+
+    // Grippy, barely bouncy surface for the parts and the mat.
+    static PhysicsMaterial PartPhysics()
+    {
+        EnsureFolder(MaterialFolder);
+        string path = $"{MaterialFolder}/PCPart Physics.asset";
+        var material = AssetDatabase.LoadAssetAtPath<PhysicsMaterial>(path);
+        if (material == null)
+        {
+            material = new PhysicsMaterial("PCPart");
+            AssetDatabase.CreateAsset(material, path);
+        }
+        material.dynamicFriction = 0.6f;
+        material.staticFriction = 0.8f;
+        material.bounciness = 0.05f;
+        material.frictionCombine = PhysicsMaterialCombine.Average;
+        material.bounceCombine = PhysicsMaterialCombine.Minimum;
+        EditorUtility.SetDirty(material);
+        return material;
+    }
+
+    // Parts get their own layer, and the furniture's coarse "Collider" boxes (which stand well
+    // above the desk tops) move to a layer the parts pass through, so parts land on the real top.
+    static void SetUpPhysicsLayers()
+    {
+        int partLayer = EnsureLayer(PCBuildController.PartLayer);
+        int boundsLayer = EnsureLayer(PCBuildController.RoomBoundsLayer);
+        if (partLayer < 0 || boundsLayer < 0) return;
+        Physics.IgnoreLayerCollision(partLayer, boundsLayer, true);
+        int moved = 0;
+        foreach (var c in Object.FindObjectsByType<Collider>(FindObjectsInactive.Include))
+        {
+            if (c.name != "Collider" || c.isTrigger || c.gameObject.layer == boundsLayer) continue;
+            bool furniture = false;
+            for (var t = c.transform.parent; t != null; t = t.parent)
+                if (t.name == "Furniture") { furniture = true; break; }
+            if (!furniture) continue;
+            Undo.RecordObject(c.gameObject, "Move furniture bounds layer");
+            c.gameObject.layer = boundsLayer;
+            moved++;
+        }
+        Debug.Log($"PC_PHYSICS_LAYERS_OK: parts on '{PCBuildController.PartLayer}', {moved} furniture bounds on '{PCBuildController.RoomBoundsLayer}'");
+    }
+
+    static int EnsureLayer(string name)
+    {
+        int existing = LayerMask.NameToLayer(name);
+        if (existing >= 0) return existing;
+        var tagManager = new SerializedObject(AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/TagManager.asset")[0]);
+        var layers = tagManager.FindProperty("layers");
+        for (int i = 8; i < layers.arraySize; i++)
+        {
+            var slot = layers.GetArrayElementAtIndex(i);
+            if (!string.IsNullOrEmpty(slot.stringValue)) continue;
+            slot.stringValue = name;
+            tagManager.ApplyModifiedPropertiesWithoutUndo();
+            return i;
+        }
+        Debug.LogError($"No free layer for '{name}'.");
+        return -1;
     }
 
     static GameObject InstantiateTeam(string prefab, Transform parent)

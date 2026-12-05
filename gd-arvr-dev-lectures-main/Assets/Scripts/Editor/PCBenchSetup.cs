@@ -100,6 +100,7 @@ public static partial class PCBenchSetup
         // Keep the mat close to the near edge so every part is within reach.
         Vector3 benchPosition = top - forward * Mathf.Max(0f, halfDepth - 0.25f * WorldScale);
 
+        SetUpPhysicsLayers();
         var root = new GameObject(RootName);
         Undo.RegisterCreatedObjectUndo(root, "Add PC Bench");
         root.transform.SetPositionAndRotation(benchPosition, Quaternion.LookRotation(forward, Vector3.up));

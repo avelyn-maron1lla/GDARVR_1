@@ -21,8 +21,14 @@ public class PCBuildController : MonoBehaviour
 
     private AudioClip selectClip, fitClip, wrongClip, installClip, removeClip, messageClip, completeClip;
 
+    // Loose parts fall through the room's coarse furniture bounds and land on the real desk top.
+    public const string PartLayer = "PC Part", RoomBoundsLayer = "Room Bounds";
+    private float hideHintAt = -1f;
+
     private void Awake()
     {
+        int partLayer = LayerMask.NameToLayer(PartLayer), boundsLayer = LayerMask.NameToLayer(RoomBoundsLayer);
+        if (partLayer >= 0 && boundsLayer >= 0) Physics.IgnoreLayerCollision(partLayer, boundsLayer, true);
         const int rate = 44100;
         selectClip = Tones(rate, 0.07f, 0.35f, 880f);
         fitClip = Tones(rate, 0.09f, 0.4f, 660f, 990f);
@@ -43,6 +49,7 @@ public class PCBuildController : MonoBehaviour
             part.Removed += OnRemoved;
             part.AlignmentChanged += OnHintChanged;
             part.WrongSlotChanged += OnHintChanged;
+            part.Returned += OnReturned;
         }
         if (phone != null) phone.MessageChanged += OnPhoneMessage;
     }
@@ -57,6 +64,7 @@ public class PCBuildController : MonoBehaviour
             part.Removed -= OnRemoved;
             part.AlignmentChanged -= OnHintChanged;
             part.WrongSlotChanged -= OnHintChanged;
+            part.Returned -= OnReturned;
         }
         if (phone != null) phone.MessageChanged -= OnPhoneMessage;
     }
@@ -66,6 +74,19 @@ public class PCBuildController : MonoBehaviour
     private void LateUpdate()
     {
         if (infoPanel != null) infoPanel.Refresh();
+        if (hideHintAt > 0f && Time.time > hideHintAt)
+        {
+            hideHintAt = -1f;
+            if (hintPanel != null) hintPanel.Hide();
+        }
+    }
+
+    private void OnReturned(PCPart part)
+    {
+        Play(messageClip, part.transform.position);
+        if (hintPanel == null) return;
+        hintPanel.Show(part.transform, $"The {part.partName} fell off the desk, so it is back on the mat.", PCPart.Teal);
+        hideHintAt = Time.time + 2.5f;
     }
 
     // Shows a part's information. From the inventory it also highlights the part on the bench.
@@ -94,6 +115,7 @@ public class PCBuildController : MonoBehaviour
     private void OnHintChanged(PCPart part)
     {
         if (hintPanel == null || !part.IsHeld) return;
+        hideHintAt = -1f;
         if (part.IsAligned)
         {
             hintPanel.Show(part.transform, $"Fits! Let go to install the {part.partName}.", PCPart.Green);
