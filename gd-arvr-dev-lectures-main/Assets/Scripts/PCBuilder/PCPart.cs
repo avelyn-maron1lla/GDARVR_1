@@ -243,6 +243,9 @@ public class PCPart : MonoBehaviour
         foreach (var view in views)
             if (view.State == InteractableState.Hover || view.State == InteractableState.Select) { IsHovered = true; break; }
         string lastProblem = Problem;
+        // The slot it lined up with on the last held frame: physics runs between the release and
+        // this check, so on a long frame the part can fall out of range of the slot it showed green on.
+        Transform lastAligned = AlignedSocket;
 
         if (IsHeld && !wasHeld)
         {
@@ -311,7 +314,8 @@ public class PCPart : MonoBehaviour
         if (wasHeld && !IsHeld)
         {
             // A bad grip on the last held frame blocks the install.
-            if (aligned != null && lastProblem == null) Install(aligned);
+            var target = aligned != null ? aligned : lastAligned;
+            if (target != null && lastProblem == null && !IsOccupied(target)) Install(target);
             else if (body != null) body.isKinematic = false;
         }
         // The SDK can release its kinematic lock after this runs; keep installed parts in place,

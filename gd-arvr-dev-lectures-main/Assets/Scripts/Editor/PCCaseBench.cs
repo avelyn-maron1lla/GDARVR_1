@@ -225,7 +225,7 @@ public static partial class PCBenchSetup
         controller.inventory.transform.localPosition = new Vector3(-0.66f, 0.36f, -0.02f);
         controller.inventory.transform.localRotation = Quaternion.Euler(0, -30, 0);
         controller.phone = stage1.phone;   // one phone for both stages
-        BuildMonitorStage(root, backEdge, stage1, controller);
+        BuildStage3(root, backEdge, pc.transform, stage1, controller);
     }
 
     // A socket under the Stage 1 CPU socket, so it rides along when the board is carried.

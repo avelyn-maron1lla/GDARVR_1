@@ -1,5 +1,6 @@
 """Builds the VR PC Builder part models in Blender (5.x): case, PSU, case fan, thermal paste,
-screwdriver, screw, CPU cooler, GPU and SSD. Real-world metres, each model in its own collection under an empty
+screwdriver, screw, CPU cooler, GPU, SSD, phone, monitor, HDMI plug, power plugs, CPU power header and power strip.
+Real-world metres, each model in its own collection under an empty
 named after the part, centred on the origin.
 
 Export with Tools/Blender/export_fbx.py (headless Blender, writes Assets/Models/PCBuilder/<Part>.fbx).
@@ -138,6 +139,14 @@ def join(name, objs, c):
     o = bpy.data.objects.new(name, me); c.objects.link(o)
     return o
 
+def pivot(name, objs, centre, c):
+    """Merges objects into one mesh whose origin sits at centre (a fan rotor, a switch), so Unity can
+    turn it in place."""
+    o = join(name, objs, c)
+    o.data.transform(Matrix.Translation(-Vector(centre)))
+    o.location = centre
+    return o
+
 def parent_all(root_name, objs, c):
     e = bpy.data.objects.new(root_name, None); c.objects.link(e)
     for o in objs: o.parent = e
@@ -221,7 +230,7 @@ def build_case():
     black = mat("Black", (0.005,0.005,0.005), rough=0.8)
     brass = mat("Brass", (0.75,0.55,0.2), metal=1.0, rough=0.3)
     silver = mat("Silver", (0.6,0.62,0.65), metal=1.0, rough=0.35)
-    led = mat("LED", (0.1,0.8,1.0), emit=4.0)
+    led = mat("Power LED", (0.02,0.05,0.06), rough=0.3)    # off; Unity lights it when the PC is on
     w, d, h, t = 0.21, 0.45, 0.45, 0.005
     # The team's 300 x 200 mm motherboard stands with its long side vertical, I/O edge against the
     # back panel: board centre y 0.1145, z 0.035 (PCCaseBench.cs uses the same numbers).
@@ -279,14 +288,15 @@ def build_case():
     parts.append(gr)
     parts.append(boxes("PSU Rails", [((sx * 0.06, d/2 - 0.09, -h/2 + t + 0.003), (0.012, 0.15, 0.006)) for sx in (-1, 1)], black, c))
     parts.append(cyls("Feet", [((sx * (w/2 - 0.03), sy * (d/2 - 0.045), -h/2 - 0.006), 0.016, 0.012, "z", 20) for sx in (-1, 1) for sy in (-1, 1)], black, c))
-    parts.append(cyl("Power Button", (-0.04, -d/2 + 0.035, h/2 + 0.0015), 0.009, 0.003, silver, c, seg=32))
-    parts.append(cyl("Power LED", (-0.015, -d/2 + 0.035, h/2 + 0.0006), 0.0022, 0.0012, led, c, seg=16))
+    # Power button and LED stay separate objects: Unity presses the one and lights the other.
+    button = pivot("Power Button", [cyl("Button", (-0.04, -d/2 + 0.035, h/2 + 0.0015), 0.009, 0.003, silver, c, seg=32)], (-0.04, -d/2 + 0.035, h/2 + 0.0015), c)
+    power_led = pivot("Power LED", [cyl("LED", (-0.015, -d/2 + 0.035, h/2 + 0.0006), 0.0022, 0.0012, led, c, seg=16)], (-0.015, -d/2 + 0.035, h/2 + 0.0006), c)
     parts.append(boxes("USB Ports", [((0.012 + i * 0.022, -d/2 + 0.035, h/2 + 0.0004), (0.013, 0.006, 0.0008)) for i in range(2)], black, c))
     parts.append(cyls("Audio Jacks", [((0.068 + i * 0.012, -d/2 + 0.035, h/2 + 0.0004), 0.0025, 0.0008, "z", 16) for i in range(2)], black, c))
     panels = [o for o in parts if o.name.startswith("Panel")]
     details = join("Details", [o for o in parts if not o.name.startswith("Panel")], c)
-    for p in panels + [details]: smooth(p)
-    parent_all("Case", panels + [details], c)
+    for p in panels + [details, button, power_led]: smooth(p)
+    parent_all("Case", panels + [details, button, power_led], c)
 
 
 def build_psu():
@@ -315,9 +325,9 @@ def build_psu():
     bevel(body, 0.003, seg=3)
     parts.append(body)
     parts.append(cyl("Fan Well", (0, 0, h/2 - 0.012), 0.058, 0.002, black, c, seg=64))
-    parts.append(blades("Blades", 9, 0.02, 0.054, 0.024, 28, h/2 - 0.006, blade_m, c))
-    parts.append(cyl("Hub", (0, 0, h/2 - 0.006), 0.02, 0.008, blade_m, c, seg=48))
-    parts.append(cyl("Hub Sticker", (0, 0, h/2 - 0.0019), 0.015, 0.0003, gold, c, seg=48))
+    rotor = pivot("Rotor", [blades("Blades", 9, 0.02, 0.054, 0.024, 28, h/2 - 0.006, blade_m, c),
+                            cyl("Hub", (0, 0, h/2 - 0.006), 0.02, 0.008, blade_m, c, seg=48),
+                            cyl("Hub Sticker", (0, 0, h/2 - 0.0019), 0.015, 0.0003, gold, c, seg=48)], (0, 0, h/2 - 0.006), c)
     parts += [torus(f"Ring {i}", (0, 0, h/2 + 0.0012), R, 0.0009, grille_m, c, seg=64, rseg=6) for i, R in enumerate((0.016, 0.028, 0.04, 0.052, 0.0585))]
     for k in range(4):
         parts.append(box(f"Spoke {k}", (0, 0, h/2 + 0.0012), (0.117, 0.0016, 0.0016), grille_m, c, rot=(0, 0, 45 * k)))
@@ -325,9 +335,10 @@ def build_psu():
     parts.append(box("Vent Backing", (-0.027, -d/2 + 0.004, -0.009), (0.09, 0.001, 0.055), black, c))
     parts.append(box("Inlet", (0.045, -d/2 + 0.004, 0.006), (0.03, 0.004, 0.022), black, c))
     parts.append(boxes("Inlet Pins", [((0.045 + dx, -d/2 + 0.0065, 0.004 + dz), (0.0015, 0.008, 0.004)) for dx, dz in ((-0.007, 0), (0.007, 0), (0, 0.006))], silver, c))
-    sw = box("Switch", (0.045, -d/2 + 0.002, -0.024), (0.012, 0.006, 0.009), black, c)
+    # The rocker stays a separate object (origin at its pivot), so Unity can flip it: tipped to -z is off (O).
+    sw = box("Rocker", (0.045, -d/2 + 0.002, -0.024), (0.012, 0.006, 0.009), black, c)
     sw.rotation_euler[0] = 0.25
-    parts.append(sw)
+    switch = pivot("Switch", [sw], (0.045, -d/2 + 0.002, -0.024), c)
     parts.append(text("Switch I", "I  O", (0.045, -d/2 - 0.0013, -0.0155), (90, 0, 0), 0.004, sticker, c))
     socks = [((-0.045, d/2, 0.016), (0.036, 0.006, 0.015))] + [((0.0 + i * 0.022, d/2, 0.016), (0.017, 0.006, 0.011)) for i in range(3)] \
           + [((-0.05 + i * 0.022, d/2, -0.014), (0.017, 0.006, 0.008)) for i in range(4)]
@@ -345,8 +356,8 @@ def build_psu():
     parts.append(text("Watt", "650 W", (w/2 + 0.0006, 0, -0.002), (90, 0, 90), 0.016, ink, c))
     parts.append(text("Rating", "80 PLUS GOLD  -  ATX 3.1", (w/2 + 0.0006, 0, -0.019), (90, 0, 90), 0.0065, ink, c))
     model = join("PSU Mesh", parts, c)
-    smooth(model)
-    parent_all("PSU", [model], c)
+    for o in (model, rotor, switch): smooth(o)
+    parent_all("PSU", [model, rotor, switch], c)
 
 
 def build_case_fan():
@@ -365,9 +376,9 @@ def build_case_fan():
                         + [((sx * (s/2 - 0.001), 0, 0), (0.006, 0.017, 0.08)) for sx in (-1,1)], None, c))
     bevel(fr, 0.0012, seg=2)
     parts.append(fr)
-    parts.append(blades("Blades", 7, 0.021, 0.056, 0.032, 34, 0, blade_m, c, axis="y", sweep=24))
-    parts.append(cyl("Hub", (0, 0, 0), 0.021, 0.02, blade_m, c, axis="y", seg=48))
-    parts.append(cyl("Hub Sticker", (0, -0.0101, 0), 0.016, 0.0003, gold, c, axis="y", seg=48))
+    rotor = pivot("Rotor", [blades("Blades", 7, 0.021, 0.056, 0.032, 34, 0, blade_m, c, axis="y", sweep=24),
+                            cyl("Hub", (0, 0, 0), 0.021, 0.02, blade_m, c, axis="y", seg=48),
+                            cyl("Hub Sticker", (0, -0.0101, 0), 0.016, 0.0003, gold, c, axis="y", seg=48)], (0, 0, 0), c)
     for k in range(3):
         a = math.radians(90 + k * 120)
         parts.append(box(f"Strut {k}", (math.cos(a) * 0.04, dep/2 - 0.002, math.sin(a) * 0.04), (0.04, 0.003, 0.0035), frame_m, c, rot=(0, -math.degrees(a), 0)))
@@ -376,8 +387,8 @@ def build_case_fan():
     plug = box("Plug", (0.05, dep/2 - 0.004, -0.094), (0.011, 0.006, 0.009), black, c)
     bevel(plug, 0.0008)
     parts.append(plug)
-    fan = join("Case Fan Mesh", parts, c); smooth(fan)
-    parent_all("Case Fan", [fan], c)
+    fan = join("Case Fan Mesh", parts, c); smooth(fan); smooth(rotor)
+    parent_all("Case Fan", [fan, rotor], c)
 
 
 def build_thermal_paste():
@@ -458,13 +469,13 @@ def build_cpu_cooler():
     parts.append(sh)
     parts.append(boxes("Corner Posts", [((sx * 0.039, sy * 0.039, 0.021), (0.012, 0.012, 0.038)) for sx in (-1, 1) for sy in (-1, 1)], shroud_m, c))
     parts.append(torus("Fan Ring", (0, 0, 0.0515), 0.0458, 0.0012, accent, c, seg=72, rseg=8))
-    parts.append(blades("Fan", 7, 0.018, 0.044, 0.026, 28, 0.046, blade_m, c, sweep=30))
-    parts.append(cyl("Hub", (0, 0, 0.046), 0.018, 0.011, blade_m, c, seg=48))
-    parts.append(cyl("Hub Cap", (0, 0, 0.0516), 0.0145, 0.0004, accent, c, seg=48))
+    rotor = pivot("Rotor", [blades("Fan", 7, 0.018, 0.044, 0.026, 28, 0.046, blade_m, c, sweep=30),
+                            cyl("Hub", (0, 0, 0.046), 0.018, 0.011, blade_m, c, seg=48),
+                            cyl("Hub Cap", (0, 0, 0.0516), 0.0145, 0.0004, accent, c, seg=48)], (0, 0, 0.046), c)
     parts.append(cyls("Spring Screws", [((sx * 0.039, sy * 0.039, 0.0535), 0.0042, 0.003, "z", 24) for sx in (-1, 1) for sy in (-1, 1)], silver, c))
     parts.append(box("Fan Lead", (0.05, -0.02, 0.046), (0.006, 0.004, 0.003), black, c))
-    cooler = join("CPU Cooler Mesh", parts, c); smooth(cooler)
-    parent_all("CPU Cooler", [cooler], c)
+    cooler = join("CPU Cooler Mesh", parts, c); smooth(cooler); smooth(rotor)
+    parent_all("CPU Cooler", [cooler, rotor], c)
 
 
 def build_gpu():
@@ -492,11 +503,12 @@ def build_gpu():
     parts.append(boxes("Accents", [((x0, -0.0225, 0.046), (L - 0.03, 0.0012, 0.0025)), ((x0, -0.0225, -0.042), (L - 0.03, 0.0012, 0.0025)),
                                    ((0.004, -0.0225, 0.002), (0.004, 0.0012, 0.07))], accent, c))
     parts += [torus(f"Fan Ring {i}", (fx, -0.0222, fz), 0.0452, 0.0012, accent, c, axis="y", seg=72, rseg=8) for i, (fx, fz) in enumerate(fans)]
+    rotors = []
     for i, (fx, fz) in enumerate(fans):
         b = blades(f"Fan {i}", 11, 0.017, 0.043, 0.02, 30, 0, blade_m, c, axis="y", sweep=28)
-        b.location = (fx, -0.012, fz); parts.append(b)
-        parts.append(cyl(f"Hub {i}", (fx, -0.012, fz), 0.017, 0.012, blade_m, c, axis="y", seg=48))
-        parts.append(cyl(f"Hub Cap {i}", (fx, -0.0182, fz), 0.0135, 0.0004, accent, c, axis="y", seg=48))
+        b.location = (fx, -0.012, fz)
+        rotors.append(pivot(f"Rotor {i}", [b, cyl(f"Hub {i}", (fx, -0.012, fz), 0.017, 0.012, blade_m, c, axis="y", seg=48),
+                                           cyl(f"Hub Cap {i}", (fx, -0.0182, fz), 0.0135, 0.0004, accent, c, axis="y", seg=48)], (fx, -0.012, fz), c))
     parts.append(boxes("Fins", [((-0.098 + i * 0.0024, -0.0005, 0.002), (0.0005, 0.012, 0.086)) for i in range(86)], fin_m, c))
     parts.append(cyls("Heatpipes", [((x0, 0.0035, z), 0.003, 0.2, "x", 16) for z in (-0.02, 0.0, 0.02)], mat("Copper", (0.75,0.4,0.25), metal=1.0, rough=0.3), c))
     parts.append(box("PCB", (0.0, 0.0068, -0.003), (0.205, 0.0016, 0.1), pcb_m, c))
@@ -522,7 +534,8 @@ def build_gpu():
     parts.append(box("Bracket Tab", (-0.1015, 0.0, 0.0645), (0.011, 0.02, 0.0012), silver, c))
     parts.append(boxes("Ports", [((-0.1075, 0.0, 0.012 + i * 0.016), (0.003, 0.012, 0.011)) for i in range(3)] + [((-0.1075, 0.0, 0.058), (0.003, 0.014, 0.006))], black, c))
     gpu = join("GPU Mesh", parts, c); smooth(gpu)
-    parent_all("GPU", [gpu], c)
+    for r in rotors: smooth(r)
+    parent_all("GPU", [gpu] + rotors, c)
 
 
 def build_ssd():
@@ -604,7 +617,7 @@ def build_monitor():
     yb = T / 2 + 0.025
     parts.append(box("HDMI Port", (0.05, yb, 0.17), (0.0155, 0.004, 0.006), black, c))
     parts.append(box("DP Port", (0.085, yb, 0.17), (0.017, 0.004, 0.0065), black, c))
-    parts.append(box("Power Port", (-0.09, yb, 0.17), (0.022, 0.004, 0.016), black, c))
+    parts.append(box("Power Port", (-0.09, yb, 0.17), (0.026, 0.004, 0.018), black, c))
     for name, x in (("HDMI", 0.05), ("DP", 0.085), ("AC", -0.09)):
         parts.append(text(f"Label {name}", name, (x, yb + 0.0003, 0.155), (90, 0, 180), 0.006, ink, c))
     parts.append(cyl("Power Light", (0.24, -T / 2 - 0.0002, bottom + 0.006), 0.0015, 0.0006, mat("Standby LED", (1.0,0.55,0.1), emit=3.0), c, axis="y", seg=16))
@@ -627,6 +640,109 @@ def build_hdmi_plug():
     parent_all("HDMI Plug", [plug], c)
 
 
+def _wires(name, xs, zs, y0, y1, colours, c, r=0.0011):
+    """Single wires leaving the back (+y) of a power plug, one per pin, coloured in turn."""
+    out = []
+    for k, m in enumerate(colours):
+        items = [((x, (y0 + y1) / 2, z), r, y1 - y0, "y", 8) for i, x in enumerate(xs) for j, z in enumerate(zs) if (i + j * len(xs)) % len(colours) == k]
+        if items: out.append(cyls(f"{name} {k}", items, m, c))
+    return out
+
+
+def _power_plug(name, cols, pitch, width, depth, length, colours, c):
+    """Molex Mini-Fit plug (24-pin ATX, 8-pin CPU or PCIe): pins in 2 rows facing -y, latch on +z,
+    wires out of the back. Tip front at y -length/2, wires end at y length/2 + 0.019."""
+    housing_m = mat("Plug Housing", (0.02,0.02,0.022), rough=0.6)
+    holes_m = mat("Pin Holes", (0.06,0.06,0.07), rough=0.9)
+    parts = []
+    h = box("Housing", (0, 0, 0), (width, length, depth), housing_m, c); bevel(h, 0.0006); parts.append(h)
+    xs = [-pitch * (cols - 1) / 2 + i * pitch for i in range(cols)]
+    zs = (-depth / 4, depth / 4)
+    parts.append(boxes("Holes", [((x, -length / 2 - 0.0002, z), (pitch * 0.75, 0.0006, depth * 0.36)) for x in xs for z in zs], holes_m, c))
+    parts.append(box("Latch", (0, 0.002, depth / 2 + 0.0012), (0.006, 0.013, 0.0016), housing_m, c))
+    parts.append(box("Latch Hook", (0, -length / 2 + 0.003, depth / 2 + 0.0022), (0.006, 0.003, 0.0016), housing_m, c))
+    parts += _wires("Wires", xs, zs, length / 2, length / 2 + 0.019, colours, c)
+    plug = join(f"{name} Mesh", parts, c); smooth(plug, 40)
+    parent_all(name, [plug], c)
+
+
+def build_atx_plug():
+    """24-pin ATX power plug, 52 x 15 mm: pins face -y (tip front at y -0.011), wires out of +y to y 0.03."""
+    clear_coll("ATX Plug"); c = coll("ATX Plug")
+    black = mat("Wire Black", (0.01,0.01,0.012), rough=0.5)
+    yellow = mat("Wire Yellow", (0.85,0.65,0.05), rough=0.5)
+    red = mat("Wire Red", (0.7,0.05,0.04), rough=0.5)
+    orange = mat("Wire Orange", (0.85,0.35,0.05), rough=0.5)
+    _power_plug("ATX Plug", 12, 0.0042, 0.0515, 0.0152, 0.022, [black, yellow, black, red, black, orange], c)
+
+
+def build_eight_pin_plug():
+    """8-pin (2 x 4) CPU or PCIe power plug, 18.5 x 9.5 mm: pins face -y (tip front at y -0.01),
+    wires out of +y to y 0.029."""
+    clear_coll("8-pin Plug"); c = coll("8-pin Plug")
+    black = mat("Wire Black", (0.01,0.01,0.012), rough=0.5)
+    yellow = mat("Wire Yellow", (0.85,0.65,0.05), rough=0.5)
+    _power_plug("8-pin Plug", 4, 0.0042, 0.0185, 0.0095, 0.02, [yellow, black], c)
+
+
+def build_power_plug():
+    """IEC C13 mains plug (PC and monitor power cords): face with three holes at -y (tip front at
+    y -0.015), strain relief out of +y to y 0.033."""
+    clear_coll("Power Plug"); c = coll("Power Plug")
+    body_m = mat("Plug Housing", (0.02,0.02,0.022), rough=0.6)
+    holes_m = mat("Pin Holes", (0.06,0.06,0.07), rough=0.9)
+    parts = []
+    h = box("Housing", (0, -0.001, 0), (0.024, 0.028, 0.015), body_m, c); bevel(h, 0.002, seg=2); parts.append(h)
+    parts.append(boxes("Holes", [((x, -0.0152, z), (0.0022, 0.0006, 0.0055)) for x, z in ((-0.0065, -0.002), (0.0065, -0.002))]
+                       + [((0, -0.0152, 0.0035), (0.0055, 0.0006, 0.0022))], holes_m, c))
+    parts.append(cyl("Strain Relief", (0, 0.023, 0), 0.0052, 0.02, body_m, c, axis="y", seg=16, r2=0.0035))
+    plug = join("Power Plug Mesh", parts, c); smooth(plug, 40)
+    parent_all("Power Plug", [plug], c)
+
+
+def build_eps_header():
+    """The board's 8-pin CPU power header, 19.5 x 9.8 mm, 11.5 mm tall: bottom at z 0, pin holes on top
+    (+z), latch tab on +y."""
+    clear_coll("EPS Header"); c = coll("EPS Header")
+    body_m = mat("Header Plastic", (0.015,0.015,0.017), rough=0.6)
+    holes_m = mat("Pin Holes", (0.06,0.06,0.07), rough=0.9)
+    gold = mat("Gold", (0.8,0.58,0.18), metal=1.0, rough=0.3)
+    parts = []
+    b = box("Body", (0, 0, 0.00575), (0.0195, 0.0098, 0.0115), body_m, c); bevel(b, 0.0004); parts.append(b)
+    xs = [-0.0063 + i * 0.0042 for i in range(4)]
+    parts.append(boxes("Holes", [((x, y, 0.0116), (0.0032, 0.0032, 0.0004)) for x in xs for y in (-0.0021, 0.0021)], holes_m, c))
+    parts.append(box("Tab", (0, 0.0055, 0.008), (0.006, 0.0014, 0.005), body_m, c))
+    parts.append(boxes("Solder Pins", [((x, y, -0.0006), (0.0012, 0.0012, 0.0012)) for x in xs for y in (-0.0021, 0.0021)], gold, c))
+    header = join("EPS Header Mesh", parts, c); smooth(header, 40)
+    parent_all("EPS Header", [header], c)
+
+
+def build_power_strip():
+    """Five-outlet power strip, 300 x 55 x 38 mm: bottom at z 0, outlets on top, switch at -x, its own
+    cord out of the -x end (end at x -0.17, z 0.012). Two wall plugs sit in the last outlets
+    (x 0.06 and 0.11); their cords leave straight up from z 0.074."""
+    clear_coll("Power Strip"); c = coll("Power Strip")
+    body_m = mat("Strip Body", (0.82,0.82,0.8), rough=0.45)
+    face_m = mat("Outlet Face", (0.7,0.7,0.68), rough=0.5)
+    holes_m = mat("Pin Holes", (0.06,0.06,0.07), rough=0.9)
+    plug_m = mat("Plug Housing", (0.02,0.02,0.022), rough=0.6)
+    red = mat("Switch Red", (0.8,0.08,0.05), rough=0.35, emit=1.5)
+    parts = []
+    body = box("Body", (0, 0, 0.019), (0.30, 0.055, 0.038), body_m, c); bevel(body, 0.006, seg=3); parts.append(body)
+    outlets = [-0.09 + i * 0.05 for i in range(5)]
+    parts.append(cyls("Outlet Faces", [((x, 0, 0.0385), 0.018, 0.002, "z", 40) for x in outlets], face_m, c))
+    parts.append(boxes("Outlet Slots", [((x + dx, 0.002, 0.0396), (0.0018, 0.008, 0.0004)) for x in outlets for dx in (-0.0063, 0.0063)], holes_m, c))
+    parts.append(cyls("Outlet Ground", [((x, -0.009, 0.0396), 0.0024, 0.0004, "z", 16) for x in outlets], holes_m, c))
+    sw = box("Switch", (-0.13, 0, 0.04), (0.022, 0.03, 0.006), red, c); bevel(sw, 0.002); parts.append(sw)
+    parts.append(cyl("Cord", (-0.16, 0, 0.012), 0.004, 0.02, plug_m, c, axis="x", seg=16))
+    for x in outlets[3:]:
+        p = box("Wall Plug", (x, 0, 0.051), (0.034, 0.022, 0.026), plug_m, c); bevel(p, 0.003, seg=2); parts.append(p)
+        parts.append(cyl("Wall Plug Relief", (x, 0, 0.069), 0.0055, 0.01, plug_m, c, seg=16, r2=0.004))
+    strip = join("Power Strip Mesh", parts, c); smooth(strip, 40)
+    parent_all("Power Strip", [strip], c)
+
+
 if __name__ == "__main__":
-    for build in (build_case, build_psu, build_case_fan, build_thermal_paste, build_screwdriver, build_screw, build_cpu_cooler, build_gpu, build_ssd, build_phone, build_monitor, build_hdmi_plug):
+    for build in (build_case, build_psu, build_case_fan, build_thermal_paste, build_screwdriver, build_screw, build_cpu_cooler, build_gpu, build_ssd, build_phone, build_monitor, build_hdmi_plug,
+                  build_atx_plug, build_eight_pin_plug, build_power_plug, build_eps_header, build_power_strip):
         build()

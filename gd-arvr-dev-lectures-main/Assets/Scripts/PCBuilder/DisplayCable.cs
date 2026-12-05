@@ -1,14 +1,14 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// The HDMI cable between the monitor and the loose plug: a line that leaves the monitor's port and
-// the back of the plug straight, runs through the route points (lying on the desk), and sags
-// between the last of them and the plug. Drawn after the plug has moved.
+// A cable between a fixed end (the monitor's port, a PSU socket, the power strip) and a loose plug:
+// a line that leaves both ends straight, runs through the route points (lying on the desk), and
+// sags between the last of them and the plug. Drawn after the plug has moved.
 [DefaultExecutionOrder(1010)]
 [RequireComponent(typeof(LineRenderer))]
 public class DisplayCable : MonoBehaviour
 {
-    [Tooltip("At the monitor's port, +z along the cable.")]
+    [Tooltip("The fixed end (the monitor's port, a PSU socket), +z along the cable.")]
     public Transform monitorEnd;
     [Tooltip("At the back of the plug, +z along the cable.")]
     public Transform plugEnd;
@@ -34,6 +34,9 @@ public class DisplayCable : MonoBehaviour
     private void LateUpdate()
     {
         if (monitorEnd == null || plugEnd == null) return;
+        // A plug that is not out yet (the PSU's cables before the PSU is in) has no cable either.
+        line.enabled = plugEnd.gameObject.activeInHierarchy && monitorEnd.gameObject.activeInHierarchy;
+        if (!line.enabled) return;
         float scale = transform.lossyScale.x;
         Vector3 a = monitorEnd.position, d = plugEnd.position;
         float reach = Mathf.Min(straight * scale, Vector3.Distance(a, d) * 0.4f);

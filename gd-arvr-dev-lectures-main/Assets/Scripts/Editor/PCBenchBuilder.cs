@@ -59,6 +59,11 @@ public static partial class PCBenchSetup
         var m2 = Box(root, "M.2 Slot", new Vector3(0.19f, boardTop + 0.001f, 0.01f), new Vector3(0.085f, 0.002f, 0.026f), slot).GetComponent<Renderer>();
         carried.Add(m2.transform);
         carried.Add(Box(root, "M.2 Connector", new Vector3(0.145f, boardTop + 0.003f, 0.01f), new Vector3(0.006f, 0.006f, 0.024f), dark).transform);
+        // Nor an 8-pin CPU power header: ours goes on the top edge beside the I/O, as on a real board.
+        var eps = InstantiateModel("EPS Header", root);
+        eps.name = "EPS Header";
+        eps.transform.localPosition = new Vector3(0.118f, boardTop, 0.139f);
+        carried.Add(eps.transform);
         // Pin 1 marker on the socket's near-left corner; the CPU carries a matching one.
         var portBounds = LocalBounds(root, cpuPort.gameObject);
         carried.Add(Box(root, "CPU Socket Marker", new Vector3(portBounds.min.x + 0.004f, portBounds.max.y + 0.0005f, portBounds.min.z + 0.004f),

@@ -1,7 +1,8 @@
 using UnityEngine;
 using UnityEngine.Events;
 
-// Runs one stage of the build (Stage 1 the motherboard, Stage 2 the case): shows part info, the
+// Runs one stage of the build (Stage 1 the motherboard, Stage 2 the case, Stage 3 cables and
+// power-on): shows part info, the
 // fits / wrong-slot / problem hints, the inventory checklist and the phone guide, and plays a
 // sound for each event. The parts array is in the suggested build order; the phone (one, shared by
 // the stages, showing the first stage not done yet) points at the
@@ -31,6 +32,11 @@ public class PCBuildController : MonoBehaviour
     public PCBuildController nextStage;
     [Tooltip("Stage 1: makes the finished board one carryable piece.")]
     public BoardAssembly assembly;
+    [Tooltip("Parts that only appear once revealWith is installed (the PSU's cables).")]
+    public PCPart[] revealed;
+    public PCPart revealWith;
+    [Tooltip("Stage 3: after its parts are in, the PC still has to be switched on.")]
+    public PCPower power;
 
     public UnityEvent onBuildComplete;
     public bool IsComplete { get; private set; }
@@ -76,6 +82,11 @@ public class PCBuildController : MonoBehaviour
         }
         if (phone != null && previousStage == null) phone.MessageChanged += OnPhoneMessage;   // one sound for the shared phone
         if (screwdriver != null) screwdriver.ScrewDriven += OnScrewDriven;
+        if (revealWith != null)
+        {
+            revealWith.Installed += OnRevealChanged;
+            revealWith.Removed += OnRevealChanged;
+        }
     }
 
     private void OnDisable()
@@ -93,9 +104,33 @@ public class PCBuildController : MonoBehaviour
         }
         if (phone != null && previousStage == null) phone.MessageChanged -= OnPhoneMessage;
         if (screwdriver != null) screwdriver.ScrewDriven -= OnScrewDriven;
+        if (revealWith != null)
+        {
+            revealWith.Installed -= OnRevealChanged;
+            revealWith.Removed -= OnRevealChanged;
+        }
     }
 
-    private void Start() => RefreshProgress();
+    private void Start()
+    {
+        UpdateRevealed();
+        RefreshProgress();
+    }
+
+    private void OnRevealChanged(PCPart part) => UpdateRevealed();
+
+    // The revealed parts show only while revealWith is installed; hiding puts them back first.
+    private void UpdateRevealed()
+    {
+        if (revealWith == null || revealed == null) return;
+        bool show = revealWith.IsInstalled;
+        foreach (var part in revealed)
+        {
+            if (part == null || part.gameObject.activeSelf == show) continue;
+            if (!show) part.ResetToStart();
+            part.gameObject.SetActive(show);
+        }
+    }
 
     private void LateUpdate()
     {
@@ -130,7 +165,9 @@ public class PCBuildController : MonoBehaviour
         if (nextStage != null) nextStage.ResetBuild();
         if (assembly != null) assembly.Detach();
         foreach (var part in AllParts()) part.ResetToStart();
+        if (power != null) power.ResetPower();
         if (hintPanel != null) hintPanel.Hide();
+        UpdateRevealed();
         RefreshProgress();
     }
 
@@ -211,9 +248,10 @@ public class PCBuildController : MonoBehaviour
         PCPart next = null;
         foreach (var part in parts)
             if (!IsDone(part)) { next = part; break; }
-        bool complete = next == null;
+        bool partsDone = next == null;
+        bool complete = partsDone && (power == null || power.IsOn);
         if (phone != null && ShowsOnPhone(complete))
-            phone.SetObjective(complete ? completeMessage : NextStep(next));
+            phone.SetObjective(complete ? completeMessage : partsDone ? power.Step : NextStep(next));
         bool wasComplete = IsComplete;
         IsComplete = complete;
         if (complete && !wasComplete)
@@ -262,6 +300,12 @@ public class PCBuildController : MonoBehaviour
             if (IsDone(part)) continue;
             if (!part.IsInstalled) part.Install();
             else foreach (var screw in part.screws) screw.Drive();
+            RefreshProgress();
+            return true;
+        }
+        if (power != null && !power.IsOn)
+        {
+            power.TurnOn();
             RefreshProgress();
             return true;
         }
