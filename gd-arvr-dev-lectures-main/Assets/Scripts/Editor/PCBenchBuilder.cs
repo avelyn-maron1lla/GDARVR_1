@@ -565,7 +565,7 @@ public static partial class PCBenchSetup
         return inventory;
     }
 
-    // The phone: the guide (the next step), the item catalogue and the settings, switched with tabs.
+    // The phone: the guide (the next step) and the item catalogue, switched with tabs.
     static PhoneGuide BuildPhone(Transform root)
     {
         var phoneObject = BuildPhoneObject(root, out float screenTop);
@@ -619,30 +619,12 @@ public static partial class PCBenchSetup
         AnchorBottom(apps.itemPage.transform, 0, 32);
         ((RectTransform)apps.itemPage.transform).sizeDelta = new Vector2(110, 44);
 
-        // Settings.
-        var settings = Page(screen.transform, "Settings", tabBar);
-        apps.settingsPage = settings.gameObject;
-        AnchorTop(Text(settings, "Title", "<b>SETTINGS</b>", 26, TextAlignmentOptions.Center, 0).transform, 12, 36, 0);
-        AnchorTop(Text(settings, "Master Label", "Master volume", 20, TextAlignmentOptions.Left, 0).transform, 70, 28, 24);
-        apps.masterSlider = SettingsSlider(settings, "Master Volume", 102);
-        AnchorTop(Text(settings, "Effects Label", "Effects volume", 20, TextAlignmentOptions.Left, 0).transform, 160, 28, 24);
-        apps.effectsSlider = SettingsSlider(settings, "Effects Volume", 192);
-        apps.hintsButton = UIButton(settings, "Hints", new Vector2(230, 50), Vector2.zero, "Hints: On", 22, TextAlignmentOptions.Center);
-        AnchorTop(apps.hintsButton.transform, 260, 50, 30);
-        apps.hintsLabel = apps.hintsButton.GetComponentInChildren<TMP_Text>();
-        apps.menuButton = UIButton(settings, "Main Menu", Vector2.zero, Vector2.zero, "Main menu", 22, TextAlignmentOptions.Center);
-        AnchorTop(apps.menuButton.transform, 326, 50, 30);
-        apps.closeSettingsButton = UIButton(settings, "Back", new Vector2(160, 44), Vector2.zero, "Back", 22, TextAlignmentOptions.Center);
-        AnchorBottom(apps.closeSettingsButton.transform, 0, 32);
-
         // Tabs.
-        apps.messagesTab = UIButton(screen.transform, "Tab Guide", new Vector2(92, 44), Vector2.zero, "Guide", 16, TextAlignmentOptions.Center);
-        AnchorBottom(apps.messagesTab.transform, -98, 28);
-        apps.catalogueTab = UIButton(screen.transform, "Tab Catalogue", new Vector2(92, 44), Vector2.zero, "Catalogue", 16, TextAlignmentOptions.Center);
-        AnchorBottom(apps.catalogueTab.transform, 0, 28);
-        apps.settingsTab = UIButton(screen.transform, "Tab Settings", new Vector2(92, 44), Vector2.zero, "Settings", 16, TextAlignmentOptions.Center);
-        AnchorBottom(apps.settingsTab.transform, 98, 28);
-        foreach (var tab in new[] { apps.messagesTab, apps.catalogueTab, apps.settingsTab })
+        apps.messagesTab = UIButton(screen.transform, "Tab Guide", new Vector2(130, 44), Vector2.zero, "Guide", 16, TextAlignmentOptions.Center);
+        AnchorBottom(apps.messagesTab.transform, -70, 28);
+        apps.catalogueTab = UIButton(screen.transform, "Tab Catalogue", new Vector2(130, 44), Vector2.zero, "Catalogue", 16, TextAlignmentOptions.Center);
+        AnchorBottom(apps.catalogueTab.transform, 70, 28);
+        foreach (var tab in new[] { apps.messagesTab, apps.catalogueTab })
         {
             // One line, shrunk to fit the narrow tab.
             var label = tab.GetComponentInChildren<TMP_Text>();
@@ -653,7 +635,6 @@ public static partial class PCBenchSetup
             label.fontSizeMax = 16;
         }
         catalogue.gameObject.SetActive(false);
-        settings.gameObject.SetActive(false);
         AddCanvasInteraction(canvas.gameObject);
         return phone;
     }
@@ -770,7 +751,7 @@ public static partial class PCBenchSetup
         var go = new GameObject("Start Menu");
         go.transform.SetParent(root, false);
         go.transform.localPosition = new Vector3(0, 0.45f, -0.3f);
-        var canvas = WorldCanvas(go.transform, "Canvas", new Vector2(440, 560), 0.0009f);
+        var canvas = WorldCanvas(go.transform, "Canvas", new Vector2(440, 626), 0.0009f);
         Panel(canvas.transform, "Background", new Color(0.03f, 0.05f, 0.07f, 0.92f));
         AnchorTop(Text(canvas.transform, "Title", "<b>PC BUILDER</b>", 40, TextAlignmentOptions.Center, 0).transform, 22, 48, 0);
         var menu = go.AddComponent<StartMenu>();
@@ -782,12 +763,54 @@ public static partial class PCBenchSetup
         menu.challenge1Button = MenuButton(canvas.transform, "Challenge 1", "Challenge: Stage 1", 262);
         menu.challenge2Button = MenuButton(canvas.transform, "Challenge 2", "Challenge: Stage 2", 328);
         menu.leisureButton = MenuButton(canvas.transform, "Leisure", "Leisure", 394);
+        menu.settingsButton = MenuButton(canvas.transform, "Settings", "Settings", 460);
         menu.challenge1Label = menu.challenge1Button.GetComponentInChildren<TMP_Text>();
         menu.challenge2Label = menu.challenge2Button.GetComponentInChildren<TMP_Text>();
         menu.exitButton = UIButton(canvas.transform, "Exit", new Vector2(160, 44), Vector2.zero, "Exit", 22, TextAlignmentOptions.Center);
         AnchorBottom(menu.exitButton.transform, 0, 40);
         AddCanvasInteraction(canvas.gameObject);
         session.menu = menu;
+        menu.settings = BuildSettingsPanel(root, menu);
+    }
+
+    // The settings panel: opens in front of the player (left Menu button, or Settings on the start menu).
+    static SettingsPanel BuildSettingsPanel(Transform root, StartMenu menu)
+    {
+        var go = new GameObject("Settings Panel");
+        go.transform.SetParent(root, false);
+        go.transform.localPosition = new Vector3(0, 0.45f, -0.3f);
+        var canvas = WorldCanvas(go.transform, "Canvas", new Vector2(460, 700), 0.0009f);
+        Panel(canvas.transform, "Background", new Color(0.03f, 0.05f, 0.07f, 0.92f));
+        var panel = go.AddComponent<SettingsPanel>();
+        panel.content = canvas.gameObject;
+        panel.menu = menu;
+        AnchorTop(Text(canvas.transform, "Title", "<b>SETTINGS</b>", 34, TextAlignmentOptions.Center, 0).transform, 18, 44, 0);
+        AnchorTop(Text(canvas.transform, "Master Label", "Master volume", 22, TextAlignmentOptions.Left, 0).transform, 76, 28, 30);
+        panel.masterSlider = SettingsSlider(canvas.transform, "Master Volume", 108);
+        AnchorTop(Text(canvas.transform, "Effects Label", "Effects volume", 22, TextAlignmentOptions.Left, 0).transform, 150, 28, 30);
+        panel.effectsSlider = SettingsSlider(canvas.transform, "Effects Volume", 182);
+        TMP_Text label;
+        panel.hintsButton = SettingButton(canvas.transform, "Hints", 236, out label); panel.hintsLabel = label;
+        panel.turnButton = SettingButton(canvas.transform, "Turning", 300, out label); panel.turnLabel = label;
+        panel.angleButton = SettingButton(canvas.transform, "Snap Angle", 364, out label); panel.angleLabel = label;
+        panel.comfortButton = SettingButton(canvas.transform, "Comfort", 428, out label); panel.comfortLabel = label;
+        panel.graphicsButton = SettingButton(canvas.transform, "Graphics", 492, out label); panel.graphicsLabel = label;
+        panel.menuButton = UIButton(canvas.transform, "Main Menu", new Vector2(190, 52), Vector2.zero, "Main menu", 22, TextAlignmentOptions.Center);
+        AnchorBottom(panel.menuButton.transform, -105, 46);
+        panel.closeButton = UIButton(canvas.transform, "Close", new Vector2(190, 52), Vector2.zero, "Close", 22, TextAlignmentOptions.Center);
+        AnchorBottom(panel.closeButton.transform, 105, 46);
+        AddCanvasInteraction(canvas.gameObject);
+        canvas.gameObject.SetActive(false);
+        return panel;
+    }
+
+    // A button whose label shows the setting's value; each press steps to the next value.
+    static Button SettingButton(Transform parent, string name, float top, out TMP_Text label)
+    {
+        var button = UIButton(parent, name, new Vector2(0, 52), Vector2.zero, name, 24, TextAlignmentOptions.Center);
+        AnchorTop(button.transform, top, 52, 30);
+        label = button.GetComponentInChildren<TMP_Text>();
+        return button;
     }
 
     static Button MenuButton(Transform parent, string name, string label, float top)

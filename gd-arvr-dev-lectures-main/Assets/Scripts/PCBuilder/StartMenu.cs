@@ -10,7 +10,8 @@ public class StartMenu : MonoBehaviour
     public GameSession session;
     public GameObject content;
     public TMP_Text message;
-    public Button storyButton, challenge1Button, challenge2Button, leisureButton, exitButton;
+    public Button storyButton, challenge1Button, challenge2Button, leisureButton, settingsButton, exitButton;
+    public SettingsPanel settings;
     public TMP_Text challenge1Label, challenge2Label;
     [Tooltip("Metres in front of the player's eyes, before the room scale.")]
     public float distance = 0.5f;
@@ -27,6 +28,7 @@ public class StartMenu : MonoBehaviour
         challenge1Button.onClick.AddListener(() => session.StartChallenge(1));
         challenge2Button.onClick.AddListener(() => session.StartChallenge(2));
         leisureButton.onClick.AddListener(session.StartLeisure);
+        settingsButton.onClick.AddListener(settings.Open);
         exitButton.onClick.AddListener(GameSession.Quit);
         content.SetActive(false);
     }
@@ -42,7 +44,8 @@ public class StartMenu : MonoBehaviour
         message.text = text;
         challenge1Label.text = ChallengeLabel(1);
         challenge2Label.text = ChallengeLabel(2);
-        PlaceInFrontOfPlayer();
+        if (settings != null && settings.IsOpen) settings.Close();
+        PlaceInFront(transform, distance, drop);
         content.SetActive(true);
     }
 
@@ -54,16 +57,18 @@ public class StartMenu : MonoBehaviour
         return $"Challenge: Stage {stage}" + (best > 0f ? $"  <size=70%>best {GameSession.FormatTime(best)}</size>" : "");
     }
 
-    private void PlaceInFrontOfPlayer()
+    // Puts a panel `distance` in front of the player's eyes and `drop` below them (metres before the
+    // room scale), facing the player, level.
+    public static void PlaceInFront(Transform panel, float distance, float drop)
     {
         var rig = FindAnyObjectByType<OVRCameraRig>();
         Transform head = rig != null ? rig.centerEyeAnchor : Camera.main != null ? Camera.main.transform : null;
         if (head == null) return;
-        float scale = transform.parent != null ? transform.parent.lossyScale.y : 1f;
+        float scale = panel.parent != null ? panel.parent.lossyScale.y : 1f;
         Vector3 forward = Vector3.ProjectOnPlane(head.forward, Vector3.up);
         if (forward.sqrMagnitude < 0.0001f) forward = Vector3.forward;
         forward.Normalize();
-        transform.position = head.position + forward * distance * scale + Vector3.down * drop * scale;
-        transform.rotation = Quaternion.LookRotation(forward, Vector3.up);
+        panel.position = head.position + forward * distance * scale + Vector3.down * drop * scale;
+        panel.rotation = Quaternion.LookRotation(forward, Vector3.up);
     }
 }
