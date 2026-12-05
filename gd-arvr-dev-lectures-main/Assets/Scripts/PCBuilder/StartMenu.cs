@@ -19,7 +19,7 @@ public class StartMenu : MonoBehaviour
     [Tooltip("Seconds to wait at start for the player to be turned to the bench.")]
     public float startDelay = 0.8f;
 
-    [TextArea] public string welcome = "Build a PC from the parts on the desk. Pick a mode.";
+    [TextArea] public string welcome = "Pick a mode.";
 
     private void Awake()
     {
@@ -51,8 +51,7 @@ public class StartMenu : MonoBehaviour
     static string ChallengeLabel(int stage)
     {
         float best = GameSession.BestTime(stage);
-        string name = stage == 1 ? "motherboard" : "case";
-        return $"Challenge: Stage {stage}  <size=70%>({name}{(best > 0f ? $", best {GameSession.FormatTime(best)}" : "")})</size>";
+        return $"Challenge: Stage {stage}" + (best > 0f ? $"  <size=70%>best {GameSession.FormatTime(best)}</size>" : "");
     }
 
     private void PlaceInFrontOfPlayer()

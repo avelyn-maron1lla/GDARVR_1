@@ -510,7 +510,7 @@ public static partial class PCBenchSetup
         return inventory;
     }
 
-    // The phone: the boss's messages, the item catalogue and the settings, switched with tabs.
+    // The phone: the guide (the next step), the item catalogue and the settings, switched with tabs.
     static PhoneGuide BuildPhone(Transform root)
     {
         var canvas = WorldCanvas(root, "Phone", new Vector2(330, 600), 0.0004f);
@@ -523,18 +523,15 @@ public static partial class PCBenchSetup
         screenRect.offsetMax = new Vector2(-14, -40);
         const float tabBar = 56;
 
-        // Messages.
-        var messages = Page(screen.transform, "Messages", tabBar);
+        // Guide.
+        var messages = Page(screen.transform, "Guide", tabBar);
         var phone = canvas.gameObject.AddComponent<PhoneGuide>();
-        phone.senderLabel = Text(messages, "Sender", "Boss", 30, TextAlignmentOptions.Top, 18);
+        Text(messages, "Heading", "Next step", 30, TextAlignmentOptions.Top, 18);
         var bubble = Panel(messages, "Bubble", new Color(0.1f, 0.55f, 0.55f, 0.9f));
         var bubbleRect = (RectTransform)bubble.transform;
-        bubbleRect.offsetMin = new Vector2(16, 110);
+        bubbleRect.offsetMin = new Vector2(16, 24);
         bubbleRect.offsetMax = new Vector2(-16, -80);
         phone.message = Text(bubble.transform, "Message", "", 26, TextAlignmentOptions.TopLeft, 16);
-        phone.pageLabel = Text(messages, "Page", "", 20, TextAlignmentOptions.Bottom, 72);
-        phone.nextButton = UIButton(messages, "Next", new Vector2(180, 50), Vector2.zero, "Next", 26, TextAlignmentOptions.Center);
-        AnchorBottom(phone.nextButton.transform, 0, 40);
 
         var apps = canvas.gameObject.AddComponent<PhoneApps>();
         apps.messagesPage = messages.gameObject;
@@ -580,13 +577,11 @@ public static partial class PCBenchSetup
         apps.hintsButton = UIButton(settings, "Hints", new Vector2(230, 50), Vector2.zero, "Hints: On", 22, TextAlignmentOptions.Center);
         AnchorTop(apps.hintsButton.transform, 260, 50, 30);
         apps.hintsLabel = apps.hintsButton.GetComponentInChildren<TMP_Text>();
-        AnchorTop(Text(settings, "Hints Note", "<size=85%>Off: no glowing slots and only short steps on the phone.</size>", 16,
-            TextAlignmentOptions.Top, 0).transform, 318, 60, 24);
         apps.closeSettingsButton = UIButton(settings, "Back", new Vector2(160, 44), Vector2.zero, "Back", 22, TextAlignmentOptions.Center);
         AnchorBottom(apps.closeSettingsButton.transform, 0, 32);
 
         // Tabs.
-        apps.messagesTab = UIButton(screen.transform, "Tab Messages", new Vector2(92, 44), Vector2.zero, "Messages", 16, TextAlignmentOptions.Center);
+        apps.messagesTab = UIButton(screen.transform, "Tab Guide", new Vector2(92, 44), Vector2.zero, "Guide", 16, TextAlignmentOptions.Center);
         AnchorBottom(apps.messagesTab.transform, -98, 28);
         apps.catalogueTab = UIButton(screen.transform, "Tab Catalogue", new Vector2(92, 44), Vector2.zero, "Catalogue", 16, TextAlignmentOptions.Center);
         AnchorBottom(apps.catalogueTab.transform, 0, 28);
@@ -688,17 +683,15 @@ public static partial class PCBenchSetup
         var canvas = WorldCanvas(go.transform, "Canvas", new Vector2(440, 560), 0.0009f);
         Panel(canvas.transform, "Background", new Color(0.03f, 0.05f, 0.07f, 0.92f));
         AnchorTop(Text(canvas.transform, "Title", "<b>PC BUILDER</b>", 40, TextAlignmentOptions.Center, 0).transform, 22, 48, 0);
-        AnchorTop(Text(canvas.transform, "Subtitle", "<color=#9FE8E8>From parts on a desk to a working PC</color>", 18,
-            TextAlignmentOptions.Center, 0).transform, 72, 26, 0);
         var menu = go.AddComponent<StartMenu>();
         menu.session = session;
         menu.content = canvas.gameObject;
         menu.message = Text(canvas.transform, "Message", "", 20, TextAlignmentOptions.Center, 0);
         AnchorTop(menu.message.transform, 108, 70, 24);
-        menu.storyButton = MenuButton(canvas.transform, "Story", "Story  <size=70%>(step by step, with the boss's help)</size>", 196);
+        menu.storyButton = MenuButton(canvas.transform, "Story", "Story", 196);
         menu.challenge1Button = MenuButton(canvas.transform, "Challenge 1", "Challenge: Stage 1", 262);
         menu.challenge2Button = MenuButton(canvas.transform, "Challenge 2", "Challenge: Stage 2", 328);
-        menu.leisureButton = MenuButton(canvas.transform, "Leisure", "Leisure  <size=70%>(any order, no clock)</size>", 394);
+        menu.leisureButton = MenuButton(canvas.transform, "Leisure", "Leisure", 394);
         menu.challenge1Label = menu.challenge1Button.GetComponentInChildren<TMP_Text>();
         menu.challenge2Label = menu.challenge2Button.GetComponentInChildren<TMP_Text>();
         menu.exitButton = UIButton(canvas.transform, "Exit", new Vector2(160, 44), Vector2.zero, "Exit", 22, TextAlignmentOptions.Center);

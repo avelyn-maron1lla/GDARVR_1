@@ -2,7 +2,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-// The phone's three screens, switched with the tabs at the bottom: the boss's messages, the item
+// The phone's three screens, switched with the tabs at the bottom: the guide (next step), the item
 // catalogue (every part and tool, paged with back / forward, closed with X) and the settings
 // (volume sliders and the hints switch, shared by both phones).
 public class PhoneApps : MonoBehaviour

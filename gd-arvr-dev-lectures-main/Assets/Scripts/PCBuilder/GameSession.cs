@@ -62,8 +62,6 @@ public class GameSession : MonoBehaviour
         ChallengeStage = challengeStage;
         if (menu != null) menu.Hide();
         stages[0].ResetBuild();
-        foreach (var stage in stages)
-            if (stage.phone != null) stage.phone.Restart(mode == GameMode.Story);
         // Stage 2 on its own starts with the motherboard already built.
         if (mode == GameMode.Challenge && challengeStage == 2) stages[0].CompleteInstantly();
         TimerRunning = mode == GameMode.Challenge;
