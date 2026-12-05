@@ -6,7 +6,8 @@ using UnityEngine;
 // A PC component on the bench. It is picked up like any grabbable (hand or controller grip),
 // highlights teal when pointed at or held, green when lined up with one of its slots and red
 // near a slot meant for another part, when a part it needs is missing, or when held the wrong
-// way. Letting go while lined up (and with nothing wrong) installs it.
+// way. Letting go while lined up (and with nothing wrong) installs it. A tap with the ray picks it
+// instead and tapping a slot flies it in (TapPlacer).
 // Loose parts are real rigidbodies: they fall, tumble and can be thrown. Installed parts are
 // held kinematic in their socket, and follow it if it moves. A part that falls off the desk goes
 // back to its mat spot. Tools (the screwdriver) are picked up and used, never installed.
@@ -64,6 +65,13 @@ public class PCPart : MonoBehaviour
     public float inspectTurn = 3f;
     [Tooltip("Seconds it takes to spring back when the trigger is let go.")]
     public float springSeconds = 0.35f;
+    [Tooltip("A trigger press shorter than this, with the ray moving less than tapDegrees, is a tap (pick the part).")]
+    public float tapSeconds = 0.3f;
+    public float tapDegrees = 2f;
+
+    // Set by TapPlacer: picked by a tap (lifted, slots lit) and the slot the ray is on.
+    [NonSerialized] public bool Picked;
+    [NonSerialized] public Transform PreviewSocket;
 
     // Set at run time: true when holding the part at this world point is the wrong way to hold it.
     [NonSerialized] public Func<Vector3, bool> badGrip;
@@ -78,6 +86,7 @@ public class PCPart : MonoBehaviour
     public bool IsHovered { get; private set; }
     public Transform AlignedSocket { get; private set; }
     public bool IsAligned => AlignedSocket != null;
+    public bool IsFlying { get; private set; }
     // The part whose slot this one is being held against, if it is the wrong slot.
     public PCPart WrongSlotOwner { get; private set; }
     // Why the held part shows red other than a wrong slot (bad grip, missing part, tool warning).
@@ -119,10 +128,17 @@ public class PCPart : MonoBehaviour
     private Color? shownTint;
     private bool slotsLit;
     private float flashUntil;
-    private bool inspecting, springing;
-    private Vector3 inspectPosition, inspectStartDirection, springFromPosition;
+    private bool lifted, inspecting, springing;
+    private Vector3 inspectPosition, inspectStartDirection;
     private Quaternion inspectRotation, inspectStartRotation, springFromRotation;
     private float liftBlend, springTime;
+    private float pressTime;
+    private Vector3 pressDirection;
+    private bool pressTurning, pressAimed;
+    private Vector3 flyFromPosition, flyToPosition;
+    private Quaternion flyFromRotation, flyToRotation;
+    private float flyTime, flySeconds, flyArc;
+    private Action flyDone;
     private bool? grabOff;
     private bool hidden;
 
@@ -244,6 +260,25 @@ public class PCPart : MonoBehaviour
         IsHovered = false;
         foreach (var view in views)
             if (view.State == InteractableState.Hover || view.State == InteractableState.Select) { IsHovered = true; break; }
+
+        if (IsFlying)
+        {
+            if (IsHeld)
+            {
+                // A grab takes it out of the air.
+                IsFlying = false;
+                flyDone = null;
+            }
+            else
+            {
+                UpdateFlight();
+                SetTint(Teal);
+                LightSlots(false);
+                wasHeld = false;
+                wasRaySelected = raySelected;
+                return;
+            }
+        }
         string lastProblem = Problem;
         // The slot it lined up with on the last held frame: physics runs between the release and
         // this check, so on a long frame the part can fall out of range of the slot it showed green on.
@@ -259,6 +294,7 @@ public class PCPart : MonoBehaviour
             PickedUp?.Invoke(this);
         }
         if (raySelected && !wasRaySelected) Selected?.Invoke(this);
+        UpdateTap(raySelected);
 
         // Closest free slot this part lines up with. snapDistance is in the bench's own units.
         Transform aligned = null;
@@ -330,9 +366,9 @@ public class PCPart : MonoBehaviour
         Color? tint = null;
         if (IsHeld) tint = Problem != null || WrongSlotOwner != null ? Red : IsAligned || toolGood ? Green : Teal;
         // Untinted while turned for inspection (and springing back), so its own colours show.
-        else if (!inspecting && !springing && (IsHovered || raySelected || Time.time < flashUntil)) tint = Teal;
+        else if (!inspecting && !springing && (IsHovered || raySelected || Picked || Time.time < flashUntil)) tint = Teal;
         SetTint(tint);
-        LightSlots(IsHeld || IsHovered || raySelected || Time.time < flashUntil);
+        LightSlots(IsHeld || IsHovered || raySelected || Picked || Time.time < flashUntil);
 
         wasHeld = IsHeld;
         wasRaySelected = raySelected;
@@ -356,6 +392,10 @@ public class PCPart : MonoBehaviour
             foreach (var s in sockets)
                 if (!IsOccupied(s)) { socket = s; break; }
         if (socket == null) return;
+        IsFlying = false;
+        flyDone = null;
+        lifted = inspecting = springing = false;
+        liftBlend = 0f;
         InstalledSocket = socket;
         AlignedSocket = null;
         Hold(socket);
@@ -367,7 +407,9 @@ public class PCPart : MonoBehaviour
     public void ResetToStart()
     {
         bool was = IsInstalled;
-        inspecting = springing = false;
+        IsFlying = false;
+        flyDone = null;
+        lifted = inspecting = springing = false;
         liftBlend = 0f;
         InstalledSocket = null;
         offDeskTime = 0f;
@@ -420,67 +462,131 @@ public class PCPart : MonoBehaviour
         transform.SetPositionAndRotation(socket.position, socket.rotation);
     }
 
-    // Holding the ray's trigger on a loose part lifts it a little and turns it with the ray (left and
-    // right spin it, up and down tip it). Letting go springs it back to where it was. The ray never
-    // carries the part anywhere.
+    // A short trigger press on the part (the ray hardly moving) is a tap: TapPlacer picks the part.
+    // Holding the trigger longer, or moving the ray, turns it instead (UpdateInspect).
+    private void UpdateTap(bool raySelected)
+    {
+        if (raySelected && !wasRaySelected)
+        {
+            pressTime = Time.time;
+            pressAimed = false;
+            pressTurning = false;
+        }
+        if (raySelected && !pressTurning)
+        {
+            // The selecting ray may only show up a frame after the press.
+            var direction = RayDirection();
+            if (direction.HasValue && !pressAimed)
+            {
+                pressDirection = direction.Value;
+                pressAimed = true;
+            }
+            if (Time.time - pressTime > tapSeconds || (direction.HasValue && Vector3.Angle(direction.Value, pressDirection) > tapDegrees))
+                pressTurning = true;
+        }
+        if (!raySelected && wasRaySelected && !pressTurning && TapPlacer.Instance != null) TapPlacer.Instance.TapPart(this);
+    }
+
+    // A loose part lifts a little while it is picked by a tap or turned with the ray. Holding the
+    // ray's trigger turns it (left and right spin it, up and down tip it); letting go springs it back
+    // to how it lay. Once neither picked nor turned it settles back down. The ray never carries the
+    // part anywhere: a picked part flies only to a slot that is tapped.
     private void UpdateInspect(bool raySelected)
     {
         if (body == null) return;
-        if (IsHeld)
+        if (IsHeld || IsInstalled)
         {
-            // A grab takes over from inspecting.
-            inspecting = springing = false;
+            // A grab (or the install) takes over.
+            lifted = inspecting = springing = false;
             liftBlend = 0f;
             return;
         }
-        bool can = raySelected && !IsInstalled && !locked && GameSession.Playing;
-        Vector3? direction = can ? RayDirection() : null;
-        if (direction.HasValue && !inspecting)
+        bool can = !locked && GameSession.Playing;
+        Vector3? direction = can && raySelected && pressTurning ? RayDirection() : null;
+        bool turn = direction.HasValue;
+        bool up = can && (turn || Picked);
+        if (!lifted)
         {
-            if (!springing)
-            {
-                inspectPosition = transform.position;
-                inspectRotation = transform.rotation;
-            }
-            springing = false;
-            inspecting = true;
-            inspectStartDirection = direction.Value;
-            inspectStartRotation = transform.rotation;
+            if (!up) return;
+            lifted = true;
+            inspectPosition = transform.position;
+            inspectRotation = transform.rotation;
+            liftBlend = 0f;
             StopBody();
             body.isKinematic = true;
         }
+        if (turn && !inspecting)
+        {
+            inspecting = true;
+            springing = false;
+            inspectStartDirection = direction.Value;
+            inspectStartRotation = transform.rotation;
+        }
+        else if (!turn && inspecting)
+        {
+            inspecting = false;
+            springing = true;
+            springTime = 0f;
+            springFromRotation = transform.rotation;
+        }
+
         float scale = transform.parent != null ? transform.parent.lossyScale.y : 1f;
-        if (inspecting && direction.HasValue)
+        liftBlend = Mathf.MoveTowards(liftBlend, up ? 1f : 0f, Time.deltaTime / (up ? 0.15f : Mathf.Max(0.01f, springSeconds)));
+        Quaternion rotation = inspectRotation;
+        if (inspecting)
         {
             Vector3 from = Vector3.ProjectOnPlane(inspectStartDirection, Vector3.up);
             Vector3 to = Vector3.ProjectOnPlane(direction.Value, Vector3.up);
             float yaw = Vector3.SignedAngle(from, to, Vector3.up);
             float pitch = (Mathf.Asin(Mathf.Clamp(direction.Value.y, -1f, 1f)) - Mathf.Asin(Mathf.Clamp(inspectStartDirection.y, -1f, 1f))) * Mathf.Rad2Deg;
             Vector3 right = Vector3.Cross(Vector3.up, from.sqrMagnitude > 0.0001f ? from.normalized : Vector3.forward);
-            liftBlend = Mathf.MoveTowards(liftBlend, 1f, Time.deltaTime / 0.15f);
-            Place(inspectPosition + Vector3.up * inspectLift * scale * Mathf.SmoothStep(0f, 1f, liftBlend),
-                Quaternion.AngleAxis(yaw * inspectTurn, Vector3.up) * Quaternion.AngleAxis(-pitch * inspectTurn, right) * inspectStartRotation);
+            rotation = Quaternion.AngleAxis(yaw * inspectTurn, Vector3.up) * Quaternion.AngleAxis(-pitch * inspectTurn, right) * inspectStartRotation;
         }
-        else if (inspecting)
-        {
-            inspecting = false;
-            springing = true;
-            springTime = 0f;
-            springFromPosition = transform.position;
-            springFromRotation = transform.rotation;
-        }
-        if (springing)
+        else if (springing)
         {
             springTime += Time.deltaTime / Mathf.Max(0.01f, springSeconds);
-            float t = Mathf.SmoothStep(0f, 1f, springTime);
-            Place(Vector3.Lerp(springFromPosition, inspectPosition, t), Quaternion.Slerp(springFromRotation, inspectRotation, t));
-            if (springTime >= 1f)
-            {
-                springing = false;
-                liftBlend = 0f;
-                body.isKinematic = grabOff == true;
-            }
+            rotation = Quaternion.Slerp(springFromRotation, inspectRotation, Mathf.SmoothStep(0f, 1f, springTime));
+            if (springTime >= 1f) springing = false;
         }
+        Place(inspectPosition + Vector3.up * inspectLift * scale * Mathf.SmoothStep(0f, 1f, liftBlend), rotation);
+        if (!up && !springing && liftBlend <= 0f)
+        {
+            lifted = false;
+            body.isKinematic = grabOff == true;
+        }
+    }
+
+    // Flies the part to a pose in a short arc (longer trips take longer and arc higher), then calls
+    // done. A grab takes it out of the air. Used for a tapped slot and the screwdriver.
+    public void FlyTo(Vector3 position, Quaternion rotation, Action done, float seconds = -1f)
+    {
+        if (body == null) return;
+        StopBody();
+        body.isKinematic = true;
+        float scale = transform.parent != null ? transform.parent.lossyScale.y : 1f;
+        float distance = Vector3.Distance(transform.position, position) / scale;
+        flySeconds = seconds > 0f ? seconds : Mathf.Clamp(0.35f + distance * 0.4f, 0.35f, 1.2f);
+        flyArc = Mathf.Min(0.03f + distance * 0.25f, 0.4f) * scale;
+        flyFromPosition = transform.position;
+        flyFromRotation = transform.rotation;
+        flyToPosition = position;
+        flyToRotation = rotation;
+        flyTime = 0f;
+        flyDone = done;
+        IsFlying = true;
+    }
+
+    private void UpdateFlight()
+    {
+        flyTime += Time.deltaTime / flySeconds;
+        float t = Mathf.SmoothStep(0f, 1f, flyTime);
+        Place(Vector3.Lerp(flyFromPosition, flyToPosition, t) + Vector3.up * flyArc * Mathf.Sin(Mathf.PI * Mathf.Clamp01(flyTime)),
+            Quaternion.Slerp(flyFromRotation, flyToRotation, t));
+        if (flyTime < 1f) return;
+        IsFlying = false;
+        var done = flyDone;
+        flyDone = null;
+        done?.Invoke();
     }
 
     private Vector3? RayDirection()
@@ -556,7 +662,7 @@ public class PCPart : MonoBehaviour
             for (int j = i; j < socketIndicators.Length && j < sockets.Length; j++)
                 if (socketIndicators[j] == r)
                 {
-                    aligned |= sockets[j] == AlignedSocket;
+                    aligned |= sockets[j] == AlignedSocket || (sockets[j] == PreviewSocket && PreviewSocket != null);
                     free |= !IsOccupied(sockets[j]);
                 }
             bool lit = on && (aligned || (GameSession.ShowHints && free));

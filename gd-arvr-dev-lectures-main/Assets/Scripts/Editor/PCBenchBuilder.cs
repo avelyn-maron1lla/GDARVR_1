@@ -44,7 +44,7 @@ public static partial class PCBenchSetup
             "Socket AX4, Arvex B520 chipset\n2 x DDR4 DIMM, up to 64 GB\n1 x M.2 (PCIe 3.0 x4), 1 x PCIe x16",
             "The main circuit board. Every other part plugs into it, and it carries power and data between them.",
             "Screws onto the standoffs in the case, with the I/O ports at the back. Takes the 24-pin and 8-pin power plugs from the PSU.",
-            "Carry the board to the case on the table behind you (thumbstick to walk). Hold it by its edges or the I/O ports, and lower it onto the four brass standoffs.",
+            "Tap the board, tap the Case table marker on the floor, then tap the glowing spot in the case. Or carry it by its edges or I/O ports onto the four brass standoffs.",
             new Vector3(0.17f, 0, 0), Quaternion.identity);
         boardPart.locked = true;
         board.GetComponent<Rigidbody>().mass = 0.8f;
@@ -786,6 +786,50 @@ public static partial class PCBenchSetup
         AddCanvasInteraction(canvas.gameObject);
         session.menu = menu;
         menu.settings = BuildSettingsPanel(root, menu);
+        BuildTapping(root, stages);
+    }
+
+    // Point-and-tap building (TapPlacer) and a floor marker in front of each table that the ray can
+    // tap to jump there, facing the work.
+    static void BuildTapping(Transform root, PCBuildController[] stages)
+    {
+        var placer = root.gameObject.AddComponent<TapPlacer>();
+        var rig = Object.FindAnyObjectByType<OVRCameraRig>();
+        float floor = rig != null ? rig.transform.position.y : root.position.y;
+        var stations = new List<TapTarget> { Station(root, root, "Motherboard desk", floor) };
+        if (stages.Length > 1) stations.Add(Station(root, stages[1].transform, "Case table", floor));
+        placer.stations = stations.ToArray();
+    }
+
+    // A see-through disc on the floor where the player stands at a table, with its name above it.
+    static TapTarget Station(Transform root, Transform table, string label, float floor)
+    {
+        Vector3 spot = table.TransformPoint(new Vector3(0, 0, -0.55f));
+        Vector3 forward = Vector3.ProjectOnPlane(table.forward, Vector3.up).normalized;
+        var target = TapTarget.Create($"Station {label}", root, new Vector3(0, 0.25f, 0), new Vector3(0.5f, 0.5f, 0.5f));
+        target.transform.SetPositionAndRotation(new Vector3(spot.x, floor, spot.z), Quaternion.LookRotation(forward, Vector3.up));
+        target.station = target.transform;
+
+        var disc = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        Object.DestroyImmediate(disc.GetComponent<Collider>());
+        disc.name = "Disc";
+        disc.transform.SetParent(target.transform, false);
+        disc.transform.localPosition = new Vector3(0, 0.003f, 0);
+        disc.transform.localScale = new Vector3(0.44f, 0.002f, 0.44f);
+        var discRenderer = disc.GetComponent<Renderer>();
+        discRenderer.sharedMaterial = GhostMaterial();
+        discRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+
+        var text = new GameObject("Label").AddComponent<TextMeshPro>();
+        text.transform.SetParent(target.transform, false);
+        text.transform.localPosition = new Vector3(0, 0.3f, 0);
+        text.rectTransform.sizeDelta = new Vector2(1.2f, 0.2f);
+        text.text = label;
+        text.fontSize = 0.9f;
+        text.alignment = TextAlignmentOptions.Center;
+        text.color = new Color(0.6f, 1f, 1f);
+        target.gameObject.SetActive(true);
+        return target;
     }
 
     // The settings panel: opens in front of the player (left Menu button, or Settings on the start menu).

@@ -20,9 +20,9 @@ public class PCBuildController : MonoBehaviour
     public PhoneGuide phone;
     [Range(0, 1)] public float volume = 0.6f;
     [TextArea] public string completeMessage =
-        "You did it! Every part is on the board. Now pick the whole board up by its edges or the I/O ports and carry it to the case on the table behind you. Walk there with the thumbstick.";
+        "You did it! Every part is on the board. Now take the board to the case on the table behind you: tap the board, tap the Case table marker on the floor, then tap the glowing spot in the case.";
     [TextArea] public string screwMessage =
-        "Screw the {0} down: touch the screwdriver tip to each glowing screw. The screwdriver is on the shelf.";
+        "Screw the {0} down: tap the screwdriver on the shelf, then each glowing screw. Or touch its tip to them.";
     [TextArea] public string leisureMessage = "Free build: put the parts in any order. Point at a part to read about it.";
     [TextArea] public string challengeMessage = "Challenge: {0} The clock stops when the stage is done.";
     [Tooltip("What this stage is, for the challenge message.")]
@@ -180,11 +180,23 @@ public class PCBuildController : MonoBehaviour
         Play(selectClip, part.transform.position);
     }
 
+    public bool Owns(PCPart part) => part != null && (System.Array.IndexOf(parts, part) >= 0 || (tools != null && System.Array.IndexOf(tools, part) >= 0));
+
+    // A red hint with the mistake sound (a tapped slot whose part needs another one first).
+    public void Warn(Transform at, string text)
+    {
+        Play(wrongClip, at.position);
+        if (hintPanel == null) return;
+        hintPanel.Show(at, text, PCPart.Red);
+        hideHintAt = Time.time + 2.5f;
+    }
+
     // Puts this stage's parts and tools back. Resetting a stage also resets the stages after it,
     // and Stage 1 takes its parts off the carried board again.
     public void ResetBuild()
     {
         if (nextStage != null) nextStage.ResetBuild();
+        if (TapPlacer.Instance != null) TapPlacer.Instance.Deselect();
         if (assembly != null) assembly.Detach();
         foreach (var part in AllParts()) part.ResetToStart();
         if (power != null) power.ResetPower();

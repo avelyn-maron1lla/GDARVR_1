@@ -39,10 +39,7 @@ public class Screwdriver : MonoBehaviour
         }
         if (best != null)
         {
-            best.Drive();
-            goodUntil = Time.time + 0.6f;
-            part.toolGood = true;
-            ScrewDriven?.Invoke(best);
+            DriveScrew(best);
             return;
         }
         if (part.toolGood) return;
@@ -59,5 +56,14 @@ public class Screwdriver : MonoBehaviour
                 return;
             }
         }
+    }
+
+    // Drives a screw (the tip touching it, or a tap on it after tapping the screwdriver).
+    public void DriveScrew(PCScrew screw)
+    {
+        screw.Drive();
+        goodUntil = Time.time + 0.6f;
+        part.toolGood = true;
+        ScrewDriven?.Invoke(screw);
     }
 }
