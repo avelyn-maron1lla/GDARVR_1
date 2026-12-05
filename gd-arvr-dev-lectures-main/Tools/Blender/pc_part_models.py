@@ -742,7 +742,32 @@ def build_power_strip():
     parent_all("Power Strip", [strip], c)
 
 
+def build_usb_stick():
+    """USB-A installer stick, 18 x 46 x 8 mm: metal connector at -y (tip front at y -0.012, 12 x 4.5 mm,
+    wide side along x), body from y 0 to y 0.034, key ring hole at the back. Label on +z."""
+    clear_coll("USB Stick"); c = coll("USB Stick")
+    body_m = mat("USB Body", (0.04,0.32,0.36), rough=0.45)
+    grip_m = mat("Plug Housing", (0.02,0.02,0.022), rough=0.6)
+    silver = mat("Silver", (0.6,0.62,0.65), metal=1.0, rough=0.35)
+    black = mat("Black", (0.005,0.005,0.005), rough=0.8)
+    white = mat("Label Text", (0.85,0.85,0.82), rough=0.6)
+    parts = []
+    b = box("Body", (0, 0.017, 0), (0.018, 0.034, 0.008), body_m, c); bevel(b, 0.002, seg=3)
+    cut(b, cyl("Ring Hole Cut", (0, 0.03, 0), 0.0022, 0.02, None, c, seg=20))
+    parts.append(b)
+    parts.append(box("Grip", (0, 0.0015, 0), (0.0184, 0.003, 0.0084), grip_m, c))
+    shell = box("Connector", (0, -0.006, 0), (0.012, 0.012, 0.0045), silver, c)
+    cut(shell, box("Connector Cut", (0, -0.008, 0), (0.0108, 0.012, 0.0035), None, c))
+    parts.append(shell)
+    parts.append(box("Tongue", (0, -0.007, -0.0008), (0.0105, 0.01, 0.0015), black, c))
+    parts.append(boxes("Contacts", [((-0.0036 + i * 0.0024, -0.009, 0.0000), (0.0012, 0.005, 0.0002)) for i in range(4)],
+                       mat("Gold", (0.8,0.58,0.18), metal=1.0, rough=0.3), c))
+    parts.append(text("Label", "OS SETUP", (0, 0.016, 0.0041), (0, 0, -90), 0.0032, white, c))
+    stick = join("USB Stick Mesh", parts, c); smooth(stick, 40)
+    parent_all("USB Stick", [stick], c)
+
+
 if __name__ == "__main__":
     for build in (build_case, build_psu, build_case_fan, build_thermal_paste, build_screwdriver, build_screw, build_cpu_cooler, build_gpu, build_ssd, build_phone, build_monitor, build_hdmi_plug,
-                  build_atx_plug, build_eight_pin_plug, build_power_plug, build_eps_header, build_power_strip):
+                  build_atx_plug, build_eight_pin_plug, build_power_plug, build_eps_header, build_power_strip, build_usb_stick):
         build()

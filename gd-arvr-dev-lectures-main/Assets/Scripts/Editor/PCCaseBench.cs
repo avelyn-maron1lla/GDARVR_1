@@ -128,7 +128,7 @@ public static partial class PCBenchSetup
         blob.transform.SetParent(cpuSocket, true);
         blob.SetActive(false);
         var pastePart = Finish(paste, new[] { pasteSocket }, new Renderer[0], 0.04f, 40f,
-            "Thermal Paste", "Arctic MX-4 (4 g)", "Arctic",
+            "Thermal Paste", "Polar PX-4 (4 g)", "Polar Cooling",
             "4 g syringe\n8.5 W/mK thermal conductivity\nNon-conductive, does not cure",
             "Fills the tiny gaps between the CPU and the cooler so heat moves into the cooler instead of getting stuck.",
             "A pea-sized dot goes on the middle of the CPU's lid, under the cooler.",
@@ -152,8 +152,8 @@ public static partial class PCBenchSetup
                 cpuTop + Vector3.up * 0.0005f - q * new Vector3(coolerOwn.center.x, coolerOwn.min.y, coolerOwn.center.z), q);
         }
         var coolerPart = Finish(cooler, coolerSockets, new Renderer[0], 0.04f, 30f,
-            "CPU Cooler", "AMD Wraith Stealth", "AMD",
-            "Low-profile down-draft cooler\n92 mm fan\nFor AM4 CPUs up to 65 W",
+            "CPU Cooler", "Arvex Wisp Stealth", "Arvex",
+            "Low-profile down-draft cooler\n92 mm fan\nFor AX4 CPUs up to 65 W",
             "Pulls heat out of the CPU through its metal fins and blows it away with its fan.",
             "Sits on the CPU with thermal paste between them; its spring screws hold it to the board. The fan plugs into the CPU_FAN header.",
             "Now the CPU cooler: set it flat on the CPU, fan side up.",
@@ -172,7 +172,7 @@ public static partial class PCBenchSetup
         psuSocket.localRotation = pcRot * Quaternion.Euler(180, 0, 0);   // fan towards the case bottom
         psuSocket.localPosition = P(0f, 0.22f - 0.0727f, -0.17f);
         var psuPart = Finish(psu, new[] { psuSocket }, new Renderer[0], 0.06f, 30f,
-            "PSU", "Corsair CX650M", "Corsair",
+            "PSU", "Corvan CV650M", "Corvan",
             "650 W, 80 PLUS Bronze\nSemi-modular cables\nATX, 150 x 140 x 86 mm",
             "Turns the wall's AC power into the steady DC voltages every part of the PC needs.",
             "Mounts in the bay at the bottom back of the case. Powers the motherboard (24-pin), CPU (8-pin), graphics card (8-pin) and drives.",
@@ -193,7 +193,7 @@ public static partial class PCBenchSetup
         fanSocket.localRotation = pcRot;
         fanSocket.localPosition = P(-0.035f, 0.22f - 0.0125f, 0.145f);
         var fanPart = Finish(fan, new[] { fanSocket }, new Renderer[0], 0.05f, 30f,
-            "Case Fan", "Arctic P12 PWM", "Arctic",
+            "Case Fan", "Polar F12 PWM", "Polar Cooling",
             "120 mm, up to 1,800 RPM\n4-pin PWM\n25 mm thick",
             "Moves air through the case. At the back it blows the hot air out.",
             "Screws onto the 120 mm mount on the case's back panel and plugs into a SYS_FAN header on the motherboard.",
@@ -243,7 +243,7 @@ public static partial class PCBenchSetup
         controller.inventory.transform.localPosition = new Vector3(-0.66f, 0.36f, -0.02f);
         controller.inventory.transform.localRotation = Quaternion.Euler(0, -30, 0);
         controller.phone = stage1.phone;   // one phone for both stages
-        BuildStage3(root, backEdge, pc.transform, stage1, controller);
+        BuildStage3(root, backEdge, shelfTop, pc.transform, stage1, controller);
     }
 
     // A socket under the Stage 1 CPU socket, so it rides along when the board is carried.

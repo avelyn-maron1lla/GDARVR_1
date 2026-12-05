@@ -17,7 +17,7 @@ parts = {"Case": "build_case", "PSU": "build_psu", "Case Fan": "build_case_fan",
          "Screwdriver": "build_screwdriver", "Screw": "build_screw", "CPU Cooler": "build_cpu_cooler",
          "GPU": "build_gpu", "SSD": "build_ssd", "Phone": "build_phone",
          "Monitor": "build_monitor", "HDMI Plug": "build_hdmi_plug", "ATX Plug": "build_atx_plug", "8-pin Plug": "build_eight_pin_plug",
-         "Power Plug": "build_power_plug", "EPS Header": "build_eps_header", "Power Strip": "build_power_strip"}
+         "Power Plug": "build_power_plug", "EPS Header": "build_eps_header", "Power Strip": "build_power_strip", "USB Stick": "build_usb_stick"}
 names = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else list(parts)
 for name in names:
     g[parts[name]]()

@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using TMPro;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UI;
@@ -8,7 +7,7 @@ using UnityEngine.UI;
 // 24-pin, CPU and GPU power cables lie in the case; our monitor stands behind the case with its
 // HDMI cable loose; a power strip feeds the PC's and the monitor's power cords. With everything
 // plugged in, the PSU switch and the case's power button start the PC: the fans spin and the
-// monitor shows the boot screen. Also swaps the office's own monitors for our model.
+// monitor shows the boot screen (Stage 4, PCOsStage.cs, runs it). Also swaps the office's own monitors for our model.
 public static partial class PCBenchSetup
 {
     const string RoomObjectsPath = "ROOM/Objects";
@@ -28,7 +27,7 @@ public static partial class PCBenchSetup
 
     // In the case bench's real-metre space (before the x6 scale), +z away from the player. `pc` is
     // the case model, whose own coordinates are the Blender case's (x, z, y).
-    static void BuildStage3(Transform root, float backEdge, Transform pc, PCBuildController stage1, PCBuildController stage2)
+    static void BuildStage3(Transform root, float backEdge, float shelfTop, Transform pc, PCBuildController stage1, PCBuildController stage2)
     {
         Vector3 P(float x, float y, float z) => root.InverseTransformPoint(pc.TransformPoint(new Vector3(x, z, y)));
         PCPart Part(PCBuildController stage, string name) => System.Array.Find(stage.parts, p => p.partName == name);
@@ -211,7 +210,7 @@ public static partial class PCBenchSetup
         power.switchButton = HitButton(psu.transform, "PSU Switch Button", new Vector3(0.045f, -0.024f, -0.075f), Quaternion.LookRotation(Vector3.forward, Vector3.up), 0.024f);
         Vector3 buttonAt = power.powerButton.parent.InverseTransformPoint(power.powerButton.position);
         power.powerButtonUI = HitButton(power.powerButton.parent, "Power Button Hit", buttonAt + Vector3.up * 0.003f, Quaternion.LookRotation(Vector3.down, Vector3.forward), 0.03f);
-        power.bootScreen = BuildBootScreen(monitor.transform);
+        BuildStage4(root, shelfTop, backEdge - 0.01f, pc, monitor.transform, controller, power);
     }
 
     // A plug socket under `parent` (a part that carries it along).
@@ -322,20 +321,6 @@ public static partial class PCBenchSetup
         button.colors = colors;
         AddCanvasInteraction(canvas.gameObject);
         return button;
-    }
-
-    // The monitor's picture once the PC is on: a BIOS-style summary of the build, no OS yet.
-    static GameObject BuildBootScreen(Transform monitor)
-    {
-        // The glass is 526 x 294 mm, centred at the model's (0, 0.266), its face at z -0.0117.
-        var canvas = WorldCanvas(monitor, "Boot Screen", new Vector2(1052, 588), 0.0005f);
-        canvas.transform.localPosition = new Vector3(0, 0.266f, -0.0125f);
-        Panel(canvas.transform, "Background", new Color(0.01f, 0.02f, 0.05f, 1f));
-        Text(canvas.transform, "Text",
-            "<b>PC BUILDER BIOS</b>\n\nAMD Ryzen 5 5600X 6-Core\n32 GB DDR4-3200\nSamsung 980 1TB NVMe\nNVIDIA GeForce RTX 4060\n\n<color=#FFB040>No operating system found.</color>",
-            40, TextAlignmentOptions.TopLeft, 50);
-        canvas.gameObject.SetActive(false);
-        return canvas.gameObject;
     }
 
     // Two boxes, the panel and the base, so parts and the player bump into the monitor but can

@@ -169,7 +169,7 @@ public class PCPower : MonoBehaviour
     }
 
     // A tone gliding from one pitch to another, with a short fade in and out.
-    private static AudioClip Tone(int rate, float length, float level, float from, float to)
+    public static AudioClip Tone(int rate, float length, float level, float from, float to)
     {
         int count = Mathf.CeilToInt(rate * length);
         var data = new float[count];

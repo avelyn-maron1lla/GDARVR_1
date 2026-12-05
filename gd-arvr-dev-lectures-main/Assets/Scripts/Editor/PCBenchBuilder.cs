@@ -40,8 +40,8 @@ public static partial class PCBenchSetup
         var ioPorts = new[] { Find(board, "Cube/BackPanel/Cube (1)"), Find(board, "Cube/BackPanel/Cube (2)") };
         // Sockets are set by the case bench; until Stage 1 is done the board cannot be picked up.
         var boardPart = Finish(board, new Transform[0], new Renderer[0], 0.06f, 25f,
-            "Motherboard", "ASRock A520M-HDV", "ASRock",
-            "Socket AM4, AMD A520 chipset\n2 x DDR4 DIMM, up to 64 GB\n1 x M.2 (PCIe 3.0 x4), 1 x PCIe x16",
+            "Motherboard", "Ironrock B520M-HD", "Ironrock",
+            "Socket AX4, Arvex B520 chipset\n2 x DDR4 DIMM, up to 64 GB\n1 x M.2 (PCIe 3.0 x4), 1 x PCIe x16",
             "The main circuit board. Every other part plugs into it, and it carries power and data between them.",
             "Screws onto the standoffs in the case, with the I/O ports at the back. Takes the 24-pin and 8-pin power plugs from the PSU.",
             "Carry the board to the case on the table behind you (thumbstick to walk). Hold it by its edges or the I/O ports, and lower it onto the four brass standoffs.",
@@ -81,10 +81,10 @@ public static partial class PCBenchSetup
             new Vector3(0.004f, 0.0006f, 0.004f), gold);
         var cpuSocket = Socket(root, "CPU Socket", cpu, Quaternion.identity, Top(root, cpuPort), Vector3.zero, 0.001f);
         parts.Add(Finish(cpu, new[] { cpuSocket }, new[] { cpuPort }, 0.04f, 25f,
-            "CPU", "AMD Ryzen 5 5600X", "AMD",
-            "6 cores / 12 threads\n3.7 GHz base, up to 4.6 GHz boost\nSocket AM4, 65 W",
+            "CPU", "Arvex Kyron 5 5600X", "Arvex",
+            "6 cores / 12 threads\n3.7 GHz base, up to 4.6 GHz boost\nSocket AX4, 65 W",
             "The central processing unit runs every program's instructions. It is the brain of the PC.",
-            "Sits in the AM4 CPU socket on the motherboard. Match the gold corner on the CPU with the one on the socket. A CPU cooler goes on top of it.",
+            "Sits in the AX4 CPU socket on the motherboard. Match the gold corner on the CPU with the one on the socket. A CPU cooler goes on top of it.",
             "Start with the CPU. Turn it so its gold corner matches the socket's, then let go over the socket.",
             new Vector3(-0.34f, 0, -0.01f), Quaternion.Euler(0, 90, 0)));
 
@@ -103,7 +103,7 @@ public static partial class PCBenchSetup
                 dimmSockets[1] = Socket(root, "DIMM Slot 2", ram, upright, Top(root, dimm2), Vector3.zero, -0.003f);
             }
             parts.Add(Finish(ram, dimmSockets, new[] { dimm1, dimm2 }, 0.05f, 30f,
-                $"RAM {i + 1}", "Crucial 16GB DDR4-3200 UDIMM", "Micron (Crucial)",
+                $"RAM {i + 1}", "Crestline 16GB DDR4-3200 UDIMM", "Crestline Memory",
                 "16 GB DDR4\n3200 MT/s, CL22\n288-pin DIMM, 1.2 V",
                 "Memory holds the programs and data the CPU is working on right now. It is cleared when the PC turns off.",
                 "Goes into a DDR4 DIMM slot on the motherboard, gold contacts down. Two sticks run in dual channel.",
@@ -117,7 +117,7 @@ public static partial class PCBenchSetup
         InstantiateModel("SSD", ssd.transform);
         var ssdSocket = Socket(root, "M.2 Socket", ssd, Quaternion.identity, Top(root, m2), Vector3.zero, 0f);
         parts.Add(Finish(ssd, new[] { ssdSocket }, new[] { m2 }, 0.04f, 25f,
-            "SSD", "Samsung 980 1TB NVMe M.2", "Samsung",
+            "SSD", "Solgen S980 1TB NVMe M.2", "Solgen",
             "1 TB NVMe SSD\nM.2 2280, PCIe 3.0 x4\nUp to 3,500 MB/s read",
             "Stores the operating system, programs and files, and keeps them when the power is off.",
             "Slides into the M.2 slot on the motherboard and lies flat against the board.",
@@ -130,7 +130,7 @@ public static partial class PCBenchSetup
         // The contacts sit 5 cm right of the card's centre; put them over the slot.
         var gpuSocket = Socket(root, "PCIe Socket", gpu, Quaternion.identity, Top(root, pcie), new Vector3(0.0005f, 0, 0), -0.004f);
         parts.Add(Finish(gpu, new[] { gpuSocket }, new[] { pcie }, 0.06f, 30f,
-            "GPU", "NVIDIA GeForce RTX 4060 8GB", "NVIDIA (board partner card)",
+            "GPU", "Novix VForce NX 4060 8GB", "Novix (board partner card)",
             "8 GB GDDR6\nPCIe 4.0 x8, fits an x16 slot\n115 W, one 8-pin power plug",
             "The graphics card draws the 3D graphics and sends the picture to the monitor.",
             "Plugs into the top PCIe x16 slot on the motherboard. Needs 8-pin power from the PSU.",

@@ -2,7 +2,7 @@ using UnityEngine;
 using UnityEngine.Events;
 
 // Runs one stage of the build (Stage 1 the motherboard, Stage 2 the case, Stage 3 cables and
-// power-on): shows part info, the
+// power-on, Stage 4 the operating system): shows part info, the
 // fits / wrong-slot / problem hints, the inventory checklist and the phone guide, and plays a
 // sound for each event. The parts array is in the suggested build order; the phone (one, shared by
 // the stages, showing the first stage not done yet) points at the
@@ -37,6 +37,8 @@ public class PCBuildController : MonoBehaviour
     public PCPart revealWith;
     [Tooltip("Stage 3: after its parts are in, the PC still has to be switched on.")]
     public PCPower power;
+    [Tooltip("Stage 4: done once the operating system is installed.")]
+    public OsInstaller os;
 
     public UnityEvent onBuildComplete;
     public bool IsComplete { get; private set; }
@@ -166,6 +168,7 @@ public class PCBuildController : MonoBehaviour
         if (assembly != null) assembly.Detach();
         foreach (var part in AllParts()) part.ResetToStart();
         if (power != null) power.ResetPower();
+        if (os != null) os.ResetOs();
         if (hintPanel != null) hintPanel.Hide();
         UpdateRevealed();
         RefreshProgress();
@@ -249,9 +252,10 @@ public class PCBuildController : MonoBehaviour
         foreach (var part in parts)
             if (!IsDone(part)) { next = part; break; }
         bool partsDone = next == null;
-        bool complete = partsDone && (power == null || power.IsOn);
+        // Once the OS is in, the USB stick may come out again.
+        bool complete = os != null ? os.Installed : partsDone && (power == null || power.IsOn);
         if (phone != null && ShowsOnPhone(complete))
-            phone.SetObjective(complete ? completeMessage : partsDone ? power.Step : NextStep(next));
+            phone.SetObjective(complete ? completeMessage : partsDone ? (os != null ? os.Step : power.Step) : NextStep(next));
         bool wasComplete = IsComplete;
         IsComplete = complete;
         if (complete && !wasComplete)
@@ -306,6 +310,12 @@ public class PCBuildController : MonoBehaviour
         if (power != null && !power.IsOn)
         {
             power.TurnOn();
+            RefreshProgress();
+            return true;
+        }
+        if (os != null && !os.Installed)
+        {
+            os.CompleteInstantly();
             RefreshProgress();
             return true;
         }
